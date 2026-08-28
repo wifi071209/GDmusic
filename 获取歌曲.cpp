@@ -1,9 +1,9 @@
-// ¸Ã³ÌĞò»ùÓÚ GDÒôÀÖÌ¨ (music.gdstudio.xyz) API ±àĞ´
+ï»¿// è¯¥ç¨‹åºåŸºäº GDéŸ³ä¹å° (music.gdstudio.xyz) API ç¼–å†™
 // original author: Yifan Wang
 // github: wifi071209
-// ËµÃ÷£º±¾°æ±¾Ê¹ÓÃ Windows ×Ô´øµÄ WinHTTP ·¢ËÍÇëÇó£¬²¢×Ô´øÇáÁ¿ JSON ½âÎöÆ÷Óë ID3v2.3 ±êÇ©Ğ´Èë£¬ÎŞĞèµÚÈı·½¿â¡£
-// ±àÒë£¨MSVC£©£ºcl »ñÈ¡¸èÇú.cpp /EHsc
-// ×¢Òâ£ºÎÄ¼şÒÑ´ø UTF-8 BOM£¬MSVC »á×Ô¶¯Ê¶±ğ£»ÈôÁí´æÎªÎŞ BOM µÄ UTF-8£¬Çë¼Ó /utf-8 ±àÒë¡£
+// è¯´æ˜ï¼šæœ¬ç‰ˆæœ¬ä½¿ç”¨ Windows è‡ªå¸¦çš„ WinHTTP å‘é€è¯·æ±‚ï¼Œå¹¶è‡ªå¸¦è½»é‡ JSON è§£æå™¨ä¸ ID3v2.3 æ ‡ç­¾å†™å…¥ï¼Œæ— éœ€ç¬¬ä¸‰æ–¹åº“ã€‚
+// ç¼–è¯‘ï¼ˆMSVCï¼‰ï¼šcl è·å–æ­Œæ›².cpp /EHsc
+// æ³¨æ„ï¼šæ–‡ä»¶å·²å¸¦ UTF-8 BOMï¼ŒMSVC ä¼šè‡ªåŠ¨è¯†åˆ«ï¼›è‹¥å¦å­˜ä¸ºæ—  BOM çš„ UTF-8ï¼Œè¯·åŠ  /utf-8 ç¼–è¯‘ã€‚
 
 #define _CRT_SECURE_NO_WARNINGS
 
@@ -21,7 +21,7 @@
 #pragma comment(lib, "winhttp.lib")
 
 // ---------------------------------------------------------------------------
-// UTF-8 Óë¿í×Ö·û´®»¥×ª
+// UTF-8 ä¸å®½å­—ç¬¦ä¸²äº’è½¬
 // ---------------------------------------------------------------------------
 static std::string utf8_from_wide(const std::wstring& w)
 {
@@ -42,7 +42,7 @@ static std::wstring utf8_to_wide(const std::string& s)
 }
 
 // ---------------------------------------------------------------------------
-// ¿ØÖÆÌ¨Êä³ö/ÊäÈë£¨WriteConsoleW / ReadConsoleW£¬²»ÒÀÀµ´úÂëÒ³Óë locale£©
+// æ§åˆ¶å°è¾“å‡º/è¾“å…¥ï¼ˆWriteConsoleW / ReadConsoleWï¼Œä¸ä¾èµ–ä»£ç é¡µä¸ localeï¼‰
 // ---------------------------------------------------------------------------
 void console_print(const std::wstring& s)
 {
@@ -87,7 +87,7 @@ std::wstring console_readline()
 }
 
 // ---------------------------------------------------------------------------
-// URL ±àÂë£¨UTF-8 ×Ö½Ú£©
+// URL ç¼–ç ï¼ˆUTF-8 å­—èŠ‚ï¼‰
 // ---------------------------------------------------------------------------
 static std::string url_encode(const std::string& s)
 {
@@ -108,8 +108,18 @@ static std::string url_encode(const std::string& s)
 }
 
 // ---------------------------------------------------------------------------
-// ÇáÁ¿ JSON ½âÎöÆ÷£¨½öĞèÖ§³Ö¶ÔÏó/Êı×é/×Ö·û´®/Êı×Ö/²¼¶û/null£©
+// è½»é‡ JSON è§£æå™¨ï¼ˆä»…éœ€æ”¯æŒå¯¹è±¡/æ•°ç»„/å­—ç¬¦ä¸²/æ•°å­—/å¸ƒå°”/nullï¼‰
 // ---------------------------------------------------------------------------
+// æ­Œæ›²ä¿¡æ¯ç»“æ„ä½“
+// ---------------------------------------------------------------------------
+struct SongInfo
+{
+    std::string id;            // æ­Œæ›² ID
+    std::wstring name;         // æ­Œæ›²å
+    std::wstring artist;       // è‰ºæœ¯å®¶
+    std::wstring album;        // ä¸“è¾‘
+};
+
 class Json
 {
 public:
@@ -118,8 +128,8 @@ public:
     Type type = NUL;
     bool b = false;
     double num = 0.0;
-    std::string raw;               // Êı×Ö±£ÁôÔ­Ê¼ÎÄ±¾
-    std::string str;               // ×Ö·û´®Öµ
+    std::string raw;               // æ•°å­—ä¿ç•™åŸå§‹æ–‡æœ¬
+    std::string str;               // å­—ç¬¦ä¸²å€¼
     std::vector<Json> arr;
     std::vector<std::pair<std::string, Json> > obj;
 
@@ -156,7 +166,7 @@ namespace
 
     std::string j_parse_string(const std::string& s, size_t& i)
     {
-        ++i; // Ìø¹ı¿ªÍ·µÄ '"'
+        ++i; // è·³è¿‡å¼€å¤´çš„ '"'
         std::string out;
         while (i < s.size())
         {
@@ -262,7 +272,7 @@ namespace
         if (c == 't') { i += 4; j.type = Json::BOOL; j.b = true;  return j; }
         if (c == 'f') { i += 5; j.type = Json::BOOL; j.b = false; return j; }
         if (c == 'n') { i += 4; return j; }
-        // Êı×Ö
+        // æ•°å­—
         size_t start = i;
         while (i < s.size() && (isdigit((unsigned char)s[i]) || s[i] == '-' || s[i] == '+'
                || s[i] == '.' || s[i] == 'e' || s[i] == 'E'))
@@ -281,11 +291,11 @@ static Json j_parse(const std::string& s)
 }
 
 // ---------------------------------------------------------------------------
-// HTTP GET£¨WinHTTP£©
+// HTTP GETï¼ˆWinHTTPï¼‰
 // ---------------------------------------------------------------------------
 static bool http_get(const std::string& url, std::string& out)
 {
-    // ²ğ·Ö URL
+    // æ‹†åˆ† URL
     std::string scheme = "http", host, path = "/";
     size_t p = url.find("://");
     if (p != std::string::npos)
@@ -333,7 +343,7 @@ static bool http_get(const std::string& url, std::string& out)
         return false;
     }
 
-    // ×Ô¶¯¸úËæÖØ¶¨Ïò
+    // è‡ªåŠ¨è·Ÿéšé‡å®šå‘
     DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
     WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
 
@@ -371,10 +381,30 @@ static bool http_get(const std::string& url, std::string& out)
 }
 
 // ---------------------------------------------------------------------------
-// ËÑË÷¸èÇú
+// æœç´¢æ­Œæ›²
 // ---------------------------------------------------------------------------
-static bool search_song(const std::string& song_name, std::string& out_id,
-                        std::wstring& out_real_name, std::wstring& out_artist)
+static std::wstring format_artist(const Json* art)
+{
+    std::wstring out;
+    if (art && art->type == Json::ARR)
+    {
+        for (size_t k = 0; k < art->arr.size(); ++k)
+        {
+            if (k) out += L" & ";
+            out += utf8_to_wide(art->arr[k].as_string());
+        }
+    }
+    else if (art)
+    {
+        out = utf8_to_wide(art->as_string());
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// æœç´¢æ­Œæ›²ï¼Œè¿”å›å‰ 10 é¦–ç»“æœåˆ—è¡¨
+// ---------------------------------------------------------------------------
+static bool search_songs(const std::string& song_name, std::vector<SongInfo>& out_list)
 {
     std::string url = "https://music-api.gdstudio.xyz/api.php?types=search&source=netease&name="
                     + url_encode(song_name) + "&count=15&pages=1";
@@ -382,57 +412,55 @@ static bool search_song(const std::string& song_name, std::string& out_id,
     std::string body;
     if (!http_get(url, body))
     {
-                console_errln(L"ËÑË÷ÇëÇó³ö´í");
+        console_errln(L"æœç´¢è¯·æ±‚å‡ºé”™");
         return false;
     }
 
     Json root = j_parse(body);
-    const Json* first = root.at(0);
-    if (!first)
+    out_list.clear();
+    if (root.type != Json::ARR)
     {
-        console_println(L"Î´ÕÒµ½Ïà¹Ø¸èÇú¡£");
+        console_println(L"æœªæ‰¾åˆ°ç›¸å…³æ­Œæ›²ã€‚");
         return false;
     }
 
-    const Json* id   = first->get("id");
-    const Json* name = first->get("name");
-    const Json* art  = first->get("artist");
-
-    out_id = id ? id->as_string() : std::string();
-    out_real_name = name ? utf8_to_wide(name->as_string()) : std::wstring();
-
-    out_artist.clear();
-    if (art && art->type == Json::ARR)
+    // åªå–å‰ 10 é¦–
+    size_t count = root.arr.size() < 10 ? root.arr.size() : 10;
+    for (size_t i = 0; i < count; ++i)
     {
-        for (size_t k = 0; k < art->arr.size(); ++k)
-        {
-            if (k) out_artist += L" & ";
-            out_artist += utf8_to_wide(art->arr[k].as_string());
-        }
-    }
-    else if (art)
-    {
-        out_artist = utf8_to_wide(art->as_string());
+        const Json* id   = root.arr[i].get("id");
+        const Json* name = root.arr[i].get("name");
+        const Json* art  = root.arr[i].get("artist");
+        const Json* alb  = root.arr[i].get("album");
+        SongInfo si;
+        si.id     = id   ? id->as_string() : std::string();
+        si.name   = name ? utf8_to_wide(name->as_string()) : std::wstring();
+        si.artist = format_artist(art);
+        si.album  = alb  ? utf8_to_wide(alb->as_string()) : std::wstring();
+        if (!si.id.empty() && !si.name.empty())
+            out_list.push_back(si);
     }
 
-    console_println(L"ÕÒµ½¸èÇú: " + out_real_name + L" - " + out_artist);
-    console_println(L"¸èÇúID: " + utf8_to_wide(out_id));
-    return !out_id.empty();
+    if (out_list.empty())
+    {
+        console_println(L"æœªæ‰¾åˆ°ç›¸å…³æ­Œæ›²ã€‚");
+        return false;
+    }
+    return true;
 }
 
+// è·å–æ­Œæ›²ä¸‹è½½é“¾æ¥ï¼ˆæŒ‰ç”¨æˆ·é€‰æ‹©éŸ³è´¨ br å‚æ•°ï¼‰
 // ---------------------------------------------------------------------------
-// »ñÈ¡¸èÇúÏÂÔØÁ´½Ó£¨Ä¬ÈÏ 320kbps£©
-// ---------------------------------------------------------------------------
-static bool get_song_url(const std::string& song_id, std::string& out_url,
+static bool get_song_url(const std::string& song_id, int br, std::string& out_url,
                          std::string& out_size, std::string& out_br)
 {
     std::string url = "https://music-api.gdstudio.xyz/api.php?types=url&source=netease&id="
-                    + url_encode(song_id) + "&br=320";
+                    + url_encode(song_id) + "&br=" + std::to_string(br);
 
     std::string body;
     if (!http_get(url, body))
     {
-        console_errln(L"»ñÈ¡Á´½ÓÇëÇó³ö´í");
+        console_errln(L"è·å–é“¾æ¥è¯·æ±‚å‡ºé”™");
         return false;
     }
 
@@ -445,21 +473,18 @@ static bool get_song_url(const std::string& song_id, std::string& out_url,
     out_size = s ? s->as_string() : std::string();
     out_br = b ? b->as_string() : std::string();
 
-    console_println(L"»ñÈ¡µ½ÏÂÔØÁ´½Ó: " + utf8_to_wide(out_url));
+    console_println(L"è·å–åˆ°ä¸‹è½½é“¾æ¥: " + utf8_to_wide(out_url));
     if (!out_size.empty())
     {
         double mb = atof(out_size.c_str()) / 1024.0 / 1024.0;
         wchar_t mb_buf[64];
         swprintf(mb_buf, 64, L"%.2f MB", mb);
-        console_println(L"ÎÄ¼ş´óĞ¡: " + std::wstring(mb_buf));
+        console_println(L"æ–‡ä»¶å¤§å°: " + std::wstring(mb_buf));
     }
-    console_println(L"Êµ¼ÊÒôÖÊ: " + utf8_to_wide(out_br) + L" kbps");
+    console_println(L"å®é™…éŸ³è´¨: " + utf8_to_wide(out_br) + L" kbps");
     return !out_url.empty();
 }
 
-// ---------------------------------------------------------------------------
-// ¹¹Ôì°²È«ÎÄ¼şÃû£¨±£ÁôÖĞÎÄ×Ö·û£©
-// ---------------------------------------------------------------------------
 static std::wstring safe_filename(const std::wstring& name)
 {
     std::wstring out;
@@ -473,9 +498,9 @@ static std::wstring safe_filename(const std::wstring& name)
 }
 
 // ---------------------------------------------------------------------------
-// ID3v2.3 ±êÇ©Ğ´Èë£¨TIT2/TPE1/TPE2/TALB£¬UTF-16 ´ø BOM ±àÂë£©
-// ËµÃ÷£ºv2.3 + UTF-16(0x01) ÊÇËùÓĞ²¥·ÅÆ÷¼æÈİĞÔ×îºÃµÄ×éºÏ£¬ÖĞÎÄ²»»áÂÒÂë£»
-//       ÎÄ±¾È¡×Ô std::wstring£¬ÓëÔ´ÂëÎÄ¼ş±àÂëÎŞ¹Ø
+// ID3v2.3 æ ‡ç­¾å†™å…¥ï¼ˆTIT2/TPE1/TPE2/TALBï¼ŒUTF-16 å¸¦ BOM ç¼–ç ï¼‰
+// è¯´æ˜ï¼šv2.3 + UTF-16(0x01) æ˜¯æ‰€æœ‰æ’­æ”¾å™¨å…¼å®¹æ€§æœ€å¥½çš„ç»„åˆï¼Œä¸­æ–‡ä¸ä¼šä¹±ç ï¼›
+//       æ–‡æœ¬å–è‡ª std::wstringï¼Œä¸æºç æ–‡ä»¶ç¼–ç æ— å…³
 // ---------------------------------------------------------------------------
 static void put_syncsafe(std::string& out, unsigned v)
 {
@@ -498,7 +523,7 @@ static void add_text_frame(std::string& out, const char* id, const std::wstring&
     std::string data;
     data += (char)0x01;                     // encoding: UTF-16 with BOM
     {
-        unsigned char bom_hi = 0xFF, bom_lo = 0xFE; // UTF-16LE BOM£¨±ÜÃâ 0xFF ½Ø¶Ï¾¯¸æ£©
+        unsigned char bom_hi = 0xFF, bom_lo = 0xFE; // UTF-16LE BOMï¼ˆé¿å… 0xFF æˆªæ–­è­¦å‘Šï¼‰
         data += (char)bom_hi;
         data += (char)bom_lo;
     }
@@ -507,10 +532,10 @@ static void add_text_frame(std::string& out, const char* id, const std::wstring&
         data += (char)(c & 0xFF);
         data += (char)((c >> 8) & 0xFF);
     }
-    data += (char)0; data += (char)0;       // ×Ö·û´®ÖÕÖ¹·û
+    data += (char)0; data += (char)0;       // å­—ç¬¦ä¸²ç»ˆæ­¢ç¬¦
 
     out += id;
-    put_be32(out, (unsigned)data.size());   // v2.3 Ö¡´óĞ¡ÎªÆÕÍ¨ 32 Î»´ó¶Ë
+    put_be32(out, (unsigned)data.size());   // v2.3 å¸§å¤§å°ä¸ºæ™®é€š 32 ä½å¤§ç«¯
     out += (char)0; out += (char)0;         // flags
     out += data;
 }
@@ -533,7 +558,7 @@ static void build_id3v23(const std::wstring& title, const std::wstring& artist,
 }
 
 // ---------------------------------------------------------------------------
-// Ğ´ÎÄ¼ş£¨¿í×Ö·ûÂ·¾¶£©
+// å†™æ–‡ä»¶ï¼ˆå®½å­—ç¬¦è·¯å¾„ï¼‰
 // ---------------------------------------------------------------------------
 static bool write_file(const std::wstring& path, const std::string& data)
 {
@@ -545,23 +570,25 @@ static bool write_file(const std::wstring& path, const std::string& data)
 }
 
 // ---------------------------------------------------------------------------
-// Ö÷Á÷³Ì
+// ä¸»æµç¨‹
+// ---------------------------------------------------------------------------
+// ä¸»æµç¨‹
 // ---------------------------------------------------------------------------
 int main()
 {
-    // Ê¹ÓÃ WriteConsoleW/ReadConsoleW Ö±½Ó¶ÁĞ´£¬ÎŞĞèÉèÖÃ´úÂëÒ³
+    // ä½¿ç”¨ WriteConsoleW/ReadConsoleW ç›´æ¥è¯»å†™ï¼Œæ— éœ€è®¾ç½®ä»£ç é¡µ
 
-    std::string song_id;
-    std::wstring real_name, artist;
+    std::wstring keyword;
+
+    console_print(L"è¯·è¾“å…¥æ­Œæ›²ï¼š");
+    keyword = console_readline();
+
+    // æœç´¢æ­Œæ›²ï¼Œæœ€å¤šå°è¯• 10 æ¬¡ï¼Œæ¯æ¬¡é—´éš” 0.5 ç§’
+    std::vector<SongInfo> songs;
     bool found = false;
-
-    console_print(L"ÇëÊäÈë¸èÇú£º");
-    std::wstring keyword = console_readline();
-
-    // ¶ÔÍ¬Ò»Ê×¸èÇú×î¶àÖØ¸´³¢ÊÔ 10 ´Î£¬Ã¿´Î¼ä¸ô 0.5 Ãë£»ÕÒµ½¼´¼ÌĞø£¬ÈÔÎ´ÕÒµ½Ôò·µ»Ø"Î´ÕÒµ½¸Ã¸èÇú"
     for (int attempt = 1; attempt <= 10; ++attempt)
     {
-        if (search_song(utf8_from_wide(keyword), song_id, real_name, artist))
+        if (search_songs(utf8_from_wide(keyword), songs))
         {
             found = true;
             break;
@@ -572,33 +599,108 @@ int main()
 
     if (!found)
     {
-        console_println(L"Î´ÕÒµ½¸Ã¸èÇú");
+        console_println(L"æœªæ‰¾åˆ°è¯¥æ­Œæ›²");
         return 1;
     }
 
-    std::string dl_url, fsize, br;
-    if (!get_song_url(song_id, dl_url, fsize, br))
+    // å±•ç¤ºå‰ 10 é¦–æ­Œæ›²ä¾›ç”¨æˆ·é€‰æ‹©
+    console_println(L"");
+    console_println(L"æ‰¾åˆ° " + std::to_wstring(songs.size()) + L" é¦–æ­Œæ›²ï¼š");
+    for (size_t i = 0; i < songs.size(); ++i)
+    {
+        wchar_t num[16];
+        swprintf(num, 16, L"%d.", (int)(i + 1));
+        std::wstring album_txt = songs[i].album.empty() ? L"" : L" [ä¸“è¾‘: " + songs[i].album + L"]";
+        console_println(std::wstring(num) + L" " + songs[i].name + L" - " + songs[i].artist + album_txt);
+    }
+
+    // ç”¨æˆ·é€‰æ‹©æ­Œæ›²åºå·
+    int song_index = -1;
+    while (true)
+    {
+        console_print(L"è¯·è¾“å…¥è¦ä¸‹è½½çš„æ­Œæ›²åºå· (1-" + std::to_wstring(songs.size()) + L")ï¼š");
+        std::wstring input = console_readline();
+        int val = _wtoi(input.c_str());
+        if (val >= 1 && val <= (int)songs.size())
+        {
+            song_index = val - 1;
+            break;
+        }
+        console_println(L"åºå·æ— æ•ˆï¼Œè¯·é‡æ–°è¾“å…¥ã€‚");
+    }
+
+    const SongInfo& chosen = songs[song_index];
+    console_println(L"å·²é€‰æ‹©: " + chosen.name + L" - " + chosen.artist);
+
+    // ç”¨æˆ·é€‰æ‹©éŸ³è´¨
+    struct QualityOption
+    {
+        int br;
+        const wchar_t* label;
+    };
+    static const QualityOption qualities[] =
+    {
+        { 128,  L"æ ‡å‡†éŸ³è´¨ (128kbps)"  },
+        { 192,  L"é«˜å“éŸ³è´¨ (192kbps)"  },
+        { 320,  L"è¶…é«˜éŸ³è´¨ (320kbps)" },
+        { 999,  L"æ— æŸéŸ³è´¨ (FLAC)"     },
+    };
+    const int qcount = (int)(sizeof(qualities) / sizeof(qualities[0]));
+
+    console_println(L"");
+    console_println(L"è¯·é€‰æ‹©ä¸‹è½½éŸ³è´¨ï¼š");
+    for (int i = 0; i < qcount; ++i)
+    {
+        wchar_t num[16];
+        swprintf(num, 16, L"%d.", i + 1);
+        console_println(std::wstring(num) + L" " + qualities[i].label);
+    }
+
+    int q_index = -1;
+    while (true)
+    {
+        console_print(L"è¯·è¾“å…¥éŸ³è´¨åºå· (1-" + std::to_wstring(qcount) + L")ï¼š");
+        std::wstring input = console_readline();
+        int val = _wtoi(input.c_str());
+        if (val >= 1 && val <= qcount)
+        {
+            q_index = val - 1;
+            break;
+        }
+        console_println(L"åºå·æ— æ•ˆï¼Œè¯·é‡æ–°è¾“å…¥ã€‚");
+    }
+
+    int br = qualities[q_index].br;
+    bool is_flac = (br == 999);
+    console_println(L"æ­£åœ¨è·å–ä¸‹è½½é“¾æ¥ (" + std::wstring(qualities[q_index].label) + L")...");
+
+    std::string dl_url, fsize, actual_br;
+    if (!get_song_url(chosen.id, br, dl_url, fsize, actual_br))
+    {
+        console_errln(L"è·å–ä¸‹è½½é“¾æ¥å¤±è´¥");
         return 1;
+    }
 
-    console_println(L"¿ªÊ¼ÏÂÔØ: " + utf8_to_wide(dl_url));
+    console_println(L"å¼€å§‹ä¸‹è½½: " + utf8_to_wide(dl_url));
 
-    // ´´½¨"ÒôÀÖ"Ä¿Â¼£¨ÈôÒÑ´æÔÚÔòºöÂÔ£©
-    CreateDirectoryW(L"ÒôÀÖ", NULL);
+    // åˆ›å»º"éŸ³ä¹"ç›®å½•ï¼ˆè‹¥å·²å­˜åœ¨åˆ™å¿½ç•¥ï¼‰
+    CreateDirectoryW(L"éŸ³ä¹", NULL);
 
-    // ¹¹Ôì°²È«ÎÄ¼şÃû
-    std::wstring safe_name = safe_filename(artist + L" - " + real_name);
-    std::wstring file_path = L"ÒôÀÖ\\" + safe_name + L".mp3";
+    // æ„é€ å®‰å…¨æ–‡ä»¶å
+    std::wstring safe_name = safe_filename(chosen.artist + L" - " + chosen.name);
+    std::wstring ext = is_flac ? L".flac" : L".mp3";
+    std::wstring file_path = L"éŸ³ä¹\\" + safe_name + ext;
 
-    console_println(L"ÕıÔÚÏÂÔØ¸èÇú...");
+    console_println(L"æ­£åœ¨ä¸‹è½½æ­Œæ›²...");
 
     std::string music_data;
     if (!http_get(dl_url, music_data))
     {
-        console_errln(L"ÏÂÔØÊ§°Ü");
+        console_errln(L"ä¸‹è½½å¤±è´¥");
         return 1;
     }
 
-    // ÈôÔ­ÓĞ ID3 ±êÇ©ÔòÒÆ³ı£¬±ÜÃâÖØ¸´±êÇ©
+    // è‹¥åŸæœ‰ ID3 æ ‡ç­¾åˆ™ç§»é™¤ï¼Œé¿å…é‡å¤æ ‡ç­¾
     if (music_data.size() >= 10 && music_data.compare(0, 3, "ID3") == 0)
     {
         unsigned sz = ((unsigned char)music_data[6] << 21)
@@ -610,20 +712,28 @@ int main()
             music_data.erase(0, total);
     }
 
-    // Ğ´Èë¸èÇúÊôĞÔ£¨±êÌâ¡¢ÒÕÊõ¼Ò¡¢²ÎÓë´´×÷µÄÒÕÊõ¼Ò¡¢×¨¼­£©
-    // ×¨¼­ÓÃ \u ×ªÒå£¬ÓëÔ´ÂëÎÄ¼ş±àÂëÎŞ¹Ø£¬ÈÎºÎ±àÒë»·¾³ÏÂ¶¼²»»áÂÒÂë
-    std::string tag;
-    build_id3v23(real_name, artist, L"\u4e0b\u8f7d\u7684\u6b4c\u66f2", tag);
-
-    std::string final_data = tag + music_data;
+    // å†™å…¥æ­Œæ›²å±æ€§ï¼ˆæ ‡é¢˜ã€è‰ºæœ¯å®¶ã€å‚ä¸åˆ›ä½œçš„è‰ºæœ¯å®¶ã€ä¸“è¾‘ï¼‰
+    std::string final_data = music_data;
+    if (is_flac)
+    {
+        // FLAC æ–‡ä»¶ä¸å†™å…¥ ID3 æ ‡ç­¾ï¼ˆFLAC ä½¿ç”¨ Vorbis Commentï¼ŒID3 ä¼šç ´åæ–‡ä»¶ï¼‰
+        console_println(L"æ— æŸæ ¼å¼ä¸å†™å…¥ ID3 æ ‡ç­¾ã€‚");
+    }
+    else
+    {
+        std::string tag;
+        std::wstring album = chosen.album.empty() ? L"\u4e0b\u8f7d\u7684\u6b4c\u66f2" : chosen.album;
+        build_id3v23(chosen.name, chosen.artist, album, tag);
+        final_data = tag + music_data;
+    }
     if (!write_file(file_path, final_data))
     {
-        console_errln(L"±£´æÎÄ¼şÊ§°Ü");
+        console_errln(L"ä¿å­˜æ–‡ä»¶å¤±è´¥");
         return 1;
     }
 
-    console_println(L"¸èÇúÒÑ±£´æµ½: " + file_path);
-    console_println(L"ÏÂÔØÍê³É£¡");
+    console_println(L"æ­Œæ›²å·²ä¿å­˜åˆ°: " + file_path);
+    console_println(L"ä¸‹è½½å®Œæˆï¼");
     system("pause");
     return 0;
 
