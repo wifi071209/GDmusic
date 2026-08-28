@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="GDmusic.vcxproj" Id="9d5b02ea-ee4f-4992-b019-b33a37510f5c" />
+</Solution>
