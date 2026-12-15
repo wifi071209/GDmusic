@@ -27,8 +27,18 @@ namespace gdmusic
         const wchar_t* label;
     };
 
+    struct MusicSourceOption
+    {
+        const char* id;
+        const wchar_t* label;
+        bool available;
+        const wchar_t* availability_text;
+    };
+
     extern const QualityOption kQualities[4];
     constexpr int kQualityCount = 4;
+    extern const MusicSourceOption kMusicSources[10];
+    constexpr int kMusicSourceCount = 10;
     extern const char* const MUSIC_SOURCE;
 
     std::string utf8_from_wide(const std::wstring& w);
@@ -41,7 +51,8 @@ namespace gdmusic
         std::vector<SongInfo> songs;
     };
 
-    SearchResult search_songs(const std::string& keyword);
+    SearchResult search_songs(const std::string& keyword,
+                              const std::string& source = std::string());
 
     struct SongUrlResult
     {
@@ -68,7 +79,10 @@ namespace gdmusic
         bool lossless_fallback = false;
         bool cover_attempted = false;
         bool cover_embedded = false;
+        bool transcoded = false;
         std::wstring cover_error;
+        std::wstring source_ext;
+        std::wstring format_warning;
         uint64_t bytes_written = 0;
     };
 

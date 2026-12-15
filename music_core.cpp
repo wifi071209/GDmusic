@@ -1,11 +1,17 @@
 #define _CRT_SECURE_NO_WARNINGS
+#define _WIN32_WINNT 0x0A00
 #define NOMINMAX
 
 #include "music_core.h"
 
 #include <winhttp.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <objbase.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <deque>
@@ -20,6 +26,10 @@
 #include <vector>
 
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "mfplat.lib")
+#pragma comment(lib, "mfreadwrite.lib")
+#pragma comment(lib, "mfuuid.lib")
+#pragma comment(lib, "ole32.lib")
 
 namespace gdmusic
 {
@@ -29,6 +39,20 @@ namespace gdmusic
         { 192, L"高品音质 (192kbps)"  },
         { 320, L"超高音质 (320kbps)" },
         { 999, L"无损音质 (FLAC)"     },
+    };
+
+    const MusicSourceOption kMusicSources[kMusicSourceCount] =
+    {
+        { "netease",  L"网易云音乐",  true,  L"可用" },
+        { "joox",     L"JOOX",        true,  L"可用" },
+        { "bilibili", L"哔哩哔哩",    true,  L"可用" },
+        { "tencent",  L"QQ音乐",      false, L"暂未开放" },
+        { "kuwo",     L"酷我音乐",    false, L"暂未开放" },
+        { "tidal",    L"TIDAL",       false, L"暂未开放" },
+        { "qobuz",    L"Qobuz",       false, L"暂未开放" },
+        { "apple",    L"Apple Music", false, L"暂未开放" },
+        { "ytmusic",  L"YouTube Music", false, L"暂未开放" },
+        { "spotify",  L"Spotify",     false, L"暂未开放" },
     };
 
     // 音源：GD音乐台 API 的 source 参数（netease = 网易云音乐，可换 kuwo 等）
@@ -714,6 +738,10 @@ namespace gdmusic
         SongInfo song;
         song.source = default_source;
 
+        const Json* source_value = track.get("source");
+        if (source_value && !source_value->as_string().empty())
+            song.source = source_value->as_string();
+
         const Json* id = track.get("id");
         if (!id) id = track.get("url_id");
         song.id = id ? id->as_string() : std::string();
@@ -753,11 +781,12 @@ namespace gdmusic
         return std::wstring();
     }
 
-    SearchResult search_songs(const std::string& keyword)
+    SearchResult search_songs(const std::string& keyword, const std::string& source)
     {
         SearchResult result;
+        std::string actual_source = source.empty() ? std::string(MUSIC_SOURCE) : source;
         std::string url = std::string("https://music-api.gdstudio.xyz/api.php?types=search&source=")
-                        + MUSIC_SOURCE + "&name=" + url_encode(keyword)
+                        + actual_source + "&name=" + url_encode(keyword)
                         + "&count=15&pages=1";
 
         std::string body;
@@ -782,7 +811,7 @@ namespace gdmusic
         result.songs.reserve(count);
         for (size_t i = 0; i < count; ++i)
         {
-            SongInfo song = parse_song_json(root.arr[i], MUSIC_SOURCE);
+            SongInfo song = parse_song_json(root.arr[i], actual_source);
             if (!song.id.empty() && !song.name.empty())
                 result.songs.push_back(std::move(song));
         }
@@ -1122,14 +1151,26 @@ namespace gdmusic
                 out_lossless = false;
                 return L".mp3";
             }
-            if (ext == "flac" || ext == "ape" || ext == "wav")
+            if (ext == "flac")
+            {
+                out_lossless = true;
+                return L".flac";
+            }
+            if (ext == "ape" || ext == "wav")
             {
                 out_lossless = true;
                 return L"." + utf8_to_wide(ext);
             }
+            if (ext == "m4a" || ext == "mp4" || ext == "aac" || ext == "ogg" ||
+                ext == "opus" || ext == "webm" || ext == "wma")
+            {
+                out_lossless = false;
+                if (ext == "mp4") return L".m4a";
+                return L"." + utf8_to_wide(ext);
+            }
         }
 
-        out_lossless = (br == 999);
+        out_lossless = (br >= 740);
         return out_lossless ? L".flac" : L".mp3";
     }
 
@@ -1145,6 +1186,84 @@ namespace gdmusic
         while (!out.empty() && (out.back() == L' ' || out.back() == L'.'))
             out.pop_back();
         return out.empty() ? L"song" : out;
+    }
+
+    static std::wstring detect_downloaded_audio_ext(const std::string& data,
+                                                    bool& out_lossless,
+                                                    bool& out_playable)
+    {
+        out_lossless = false;
+        out_playable = false;
+        if (data.size() < 2) return std::wstring();
+
+        if (data.size() >= 4 && data.compare(0, 4, "fLaC") == 0)
+        {
+            out_lossless = true;
+            out_playable = true;
+            return L".flac";
+        }
+
+        if (data.size() >= 12 && data.compare(4, 4, "ftyp") == 0)
+        {
+            out_playable = true;
+            return L".m4a";
+        }
+
+        if (data.size() >= 12 && data.compare(0, 4, "RIFF") == 0 &&
+            data.compare(8, 4, "WAVE") == 0)
+        {
+            out_lossless = true;
+            out_playable = true;
+            return L".wav";
+        }
+
+        if (data.size() >= 4 && data.compare(0, 4, "OggS") == 0)
+        {
+            out_playable = true;
+            return L".ogg";
+        }
+
+        if (data.size() >= 4 &&
+            (unsigned char)data[0] == 0x1A &&
+            (unsigned char)data[1] == 0x45 &&
+            (unsigned char)data[2] == 0xDF &&
+            (unsigned char)data[3] == 0xA3)
+        {
+            out_playable = true;
+            return L".webm";
+        }
+
+        if (data.size() >= 16 &&
+            (unsigned char)data[0] == 0x30 && (unsigned char)data[1] == 0x26 &&
+            (unsigned char)data[2] == 0xB2 && (unsigned char)data[3] == 0x75)
+        {
+            out_playable = true;
+            return L".wma";
+        }
+
+        if (data.size() >= 4 && data.compare(0, 4, "MAC ") == 0)
+        {
+            out_lossless = true;
+            out_playable = true;
+            return L".ape";
+        }
+
+        if ((unsigned char)data[0] == 0xFF &&
+            ((unsigned char)data[1] & 0xF6) == 0xF0)
+        {
+            out_playable = true;
+            return L".aac";
+        }
+
+        if ((unsigned char)data[0] == 0xFF &&
+            ((unsigned char)data[1] & 0xE0) == 0xE0 &&
+            (((unsigned char)data[1] >> 1) & 0x03) != 0)
+        {
+            out_playable = true;
+            return L".mp3";
+        }
+
+        return std::wstring();
     }
 
     static void put_syncsafe(std::string& out, unsigned v)
@@ -1536,6 +1655,227 @@ namespace gdmusic
         fclose(f);
         return ok;
     }
+
+    static bool read_file(const std::wstring& path, std::string& data)
+    {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f)
+            return false;
+        fseek(f, 0, SEEK_END);
+        long length = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (length < 0)
+        {
+            fclose(f);
+            return false;
+        }
+        data.resize((size_t)length);
+        size_t got = fread(data.data(), 1, data.size(), f);
+        fclose(f);
+        return got == data.size();
+    }
+
+    static std::wstring make_temp_path(const wchar_t* suffix)
+    {
+        wchar_t temp_dir[MAX_PATH + 1] = {};
+        DWORD length = GetTempPathW(MAX_PATH, temp_dir);
+        if (length == 0 || length > MAX_PATH)
+            return std::wstring();
+
+        static std::atomic<unsigned> counter(0);
+        wchar_t name[128] = {};
+        swprintf(name, 128, L"gdmusic_%lu_%llu_%u%ls",
+                 (unsigned long)GetCurrentProcessId(),
+                 (unsigned long long)GetTickCount64(),
+                 (unsigned)++counter,
+                 suffix);
+        return std::wstring(temp_dir) + name;
+    }
+
+    static bool transcode_to_flac(const std::string& input_data,
+                                  std::string& output_data,
+                                  std::wstring* error)
+    {
+        output_data.clear();
+        if (error) error->clear();
+        if (input_data.empty())
+        {
+            if (error) *error = L"音频数据为空";
+            return false;
+        }
+
+        std::wstring input_path = make_temp_path(L"_in.bin");
+        std::wstring output_path = make_temp_path(L"_out.flac");
+        if (input_path.empty() || output_path.empty() ||
+            !write_file(input_path, input_data))
+        {
+            if (error) *error = L"无法创建临时音频文件";
+            if (!input_path.empty()) DeleteFileW(input_path.c_str());
+            if (!output_path.empty()) DeleteFileW(output_path.c_str());
+            return false;
+        }
+
+        HRESULT co_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        bool co_initialized = SUCCEEDED(co_hr);
+        HRESULT mf_hr = MFStartup(MF_VERSION);
+        bool mf_started = SUCCEEDED(mf_hr);
+
+        IMFSourceReader* reader = nullptr;
+        IMFSinkWriter* writer = nullptr;
+        IMFMediaType* pcm_type = nullptr;
+        IMFMediaType* actual_type = nullptr;
+        IMFMediaType* output_type = nullptr;
+        IMFAttributes* attributes = nullptr;
+        std::wstring local_error;
+
+        auto fail = [&](const wchar_t* message)
+        {
+            if (local_error.empty())
+                local_error = message;
+        };
+
+        if (!mf_started)
+        {
+            fail(L"无法启动 Windows 媒体转换组件");
+        }
+        else if (FAILED(MFCreateSourceReaderFromURL(input_path.c_str(), nullptr, &reader)))
+        {
+            fail(L"无法读取原始音频格式");
+        }
+        else if (FAILED(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE)) ||
+                 FAILED(reader->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE)))
+        {
+            fail(L"无法选择音频流");
+        }
+
+        if (local_error.empty())
+        {
+            if (FAILED(MFCreateMediaType(&pcm_type)) ||
+                FAILED(pcm_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)) ||
+                FAILED(pcm_type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM)) ||
+                FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+                                                   nullptr, pcm_type)))
+            {
+                fail(L"当前音频格式无法解码");
+            }
+        }
+
+        UINT32 channels = 0;
+        UINT32 sample_rate = 0;
+        UINT32 bits_per_sample = 0;
+        if (local_error.empty())
+        {
+            if (FAILED(reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+                                                   &actual_type)))
+            {
+                fail(L"无法读取解码后的音频参数");
+            }
+            else
+            {
+                actual_type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
+                actual_type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &sample_rate);
+                actual_type->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &bits_per_sample);
+                if (channels == 0 || sample_rate == 0)
+                    fail(L"音频参数无效");
+                if (bits_per_sample == 0) bits_per_sample = 16;
+            }
+        }
+
+        if (local_error.empty())
+        {
+            if (FAILED(MFCreateAttributes(&attributes, 1)) ||
+                FAILED(attributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE,
+                                           MFTranscodeContainerType_FLAC)) ||
+                FAILED(MFCreateSinkWriterFromURL(output_path.c_str(), nullptr,
+                                                 attributes, &writer)) ||
+                FAILED(MFCreateMediaType(&output_type)) ||
+                FAILED(output_type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)) ||
+                FAILED(output_type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_FLAC)) ||
+                FAILED(output_type->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels)) ||
+                FAILED(output_type->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate)) ||
+                FAILED(output_type->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, bits_per_sample)))
+            {
+                fail(L"无法创建 FLAC 编码器");
+            }
+        }
+
+        DWORD stream_index = 0;
+        if (local_error.empty())
+        {
+            if (FAILED(writer->AddStream(output_type, &stream_index)) ||
+                FAILED(writer->SetInputMediaType(stream_index, actual_type, nullptr)) ||
+                FAILED(writer->BeginWriting()))
+            {
+                fail(L"无法初始化 FLAC 转换");
+            }
+        }
+
+        if (local_error.empty())
+        {
+            for (;;)
+            {
+                DWORD flags = 0;
+                IMFSample* sample = nullptr;
+                HRESULT hr = reader->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+                                                0, nullptr, &flags, nullptr, &sample);
+                if (FAILED(hr))
+                {
+                    fail(L"音频解码失败");
+                    break;
+                }
+                if (flags & MF_SOURCE_READERF_ENDOFSTREAM)
+                    break;
+                if (sample)
+                {
+                    hr = writer->WriteSample(stream_index, sample);
+                    sample->Release();
+                    if (FAILED(hr))
+                    {
+                        fail(L"FLAC 编码失败");
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (local_error.empty() && FAILED(writer->Finalize()))
+            fail(L"FLAC 文件写入失败");
+
+        if (actual_type) actual_type->Release();
+        if (output_type) output_type->Release();
+        if (pcm_type) pcm_type->Release();
+        if (attributes) attributes->Release();
+        if (writer) writer->Release();
+        if (reader) reader->Release();
+
+        bool ok = false;
+        if (local_error.empty())
+        {
+            if (read_file(output_path, output_data) &&
+                output_data.size() >= 4 &&
+                output_data.compare(0, 4, "fLaC") == 0)
+            {
+                ok = true;
+            }
+            else
+            {
+                fail(L"转换后的 FLAC 文件无效");
+            }
+        }
+
+        DeleteFileW(input_path.c_str());
+        DeleteFileW(output_path.c_str());
+        if (mf_started) MFShutdown();
+        if (co_initialized) CoUninitialize();
+
+        if (!ok)
+        {
+            output_data.clear();
+            if (error)
+                *error = local_error.empty() ? L"音频转换失败" : local_error;
+        }
+        return ok;
+    }
     static bool try_download_cover(const std::string& url,
                                    std::string& data,
                                    std::string& mime,
@@ -1653,15 +1993,16 @@ namespace gdmusic
         if (callbacks.on_link_ready)
             callbacks.on_link_ready(result);
 
-        // 2. 按实际链接判断格式（无损不可用时会回退到 mp3）
-        bool is_lossless = false;
-        result.ext = detect_audio_ext(link.url, br, is_lossless);
-        result.is_lossless = is_lossless;
-        result.lossless_fallback = (br == 999 && !is_lossless);
+        // 2. 先按链接预判格式，供进度/格式回调使用
+        bool url_lossless = false;
+        result.ext = detect_audio_ext(link.url, br, url_lossless);
+        result.source_ext = result.ext;
+        result.is_lossless = url_lossless;
+        result.lossless_fallback = (br >= 740 && !url_lossless);
         if (callbacks.on_format_ready)
             callbacks.on_format_ready(result);
 
-        // 3. 准备保存目录和文件名
+        // 3. 创建保存目录；最终文件名在确定输出格式后生成
         std::wstring clean_dir = save_dir;
         while (clean_dir.size() > 1 &&
                (clean_dir.back() == L'\\' || clean_dir.back() == L'/'))
@@ -1684,12 +2025,6 @@ namespace gdmusic
             }
         }
 
-        std::wstring safe_name = safe_filename(song.artist + L" - " + song.name);
-        std::wstring file_path = clean_dir;
-        if (!file_path.empty() && file_path.back() != L'\\' && file_path.back() != L'/')
-            file_path += L'\\';
-        file_path += safe_name + result.ext;
-
         // 4. 下载音频
         std::string music_data;
         std::wstring net_error;
@@ -1705,13 +2040,63 @@ namespace gdmusic
             return finish();
         }
 
-        // 5. 去掉可能存在的旧 ID3 标签
+        // 5. 去掉可能存在的旧 ID3，再按文件内容识别实际格式
         std::string body = strip_existing_id3(music_data);
 
-        // 6. 有专辑和封面信息时下载专辑封面
+        bool source_lossless = false;
+        bool source_playable = false;
+        std::wstring source_ext = detect_downloaded_audio_ext(
+            body, source_lossless, source_playable);
+        bool recognized_by_data = !source_ext.empty();
+        if (!recognized_by_data)
+        {
+            bool fallback_lossless = false;
+            source_ext = detect_audio_ext(link.url, br, fallback_lossless);
+            source_lossless = fallback_lossless;
+        }
+
+        result.source_ext = source_ext;
+        result.ext = source_ext;
+        result.is_lossless = source_lossless;
+        result.lossless_fallback = (br >= 740 && !source_lossless);
+        result.transcoded = false;
+
+        // 6. 非 MP3/FLAC 或无法按内容识别的格式转换为标准 FLAC，确保可直接播放
+        if (!recognized_by_data ||
+            (result.ext != L".mp3" && result.ext != L".flac"))
+        {
+            std::string converted;
+            std::wstring transcode_error;
+            if (transcode_to_flac(body, converted, &transcode_error))
+            {
+                body.swap(converted);
+                result.ext = L".flac";
+                result.transcoded = true;
+            }
+            else
+            {
+                bool directly_playable = recognized_by_data && source_playable &&
+                                        source_ext != L".ape";
+                if (!directly_playable)
+                {
+                    result.error = L"音频格式无法转换为可直接播放的格式";
+                    if (!transcode_error.empty())
+                        result.error += L"：" + transcode_error;
+                    return finish();
+                }
+                result.format_warning = L"音频转换失败，已保留原始可播放格式";
+                if (!transcode_error.empty())
+                    result.format_warning += L"：" + transcode_error;
+                result.ext = source_ext;
+            }
+        }
+
+        // 7. 仅对 MP3/FLAC 获取并嵌入专辑封面
+        std::wstring album = song.album.empty() ? L"下载的歌曲" : song.album;
         std::string cover_data;
         std::string cover_mime;
-        result.cover_attempted = !song.album.empty() &&
+        bool can_tag = (result.ext == L".flac" || result.ext == L".mp3");
+        result.cover_attempted = can_tag && !song.album.empty() &&
                                  (!song.cover_url.empty() || !song.cover_id.empty());
         if (result.cover_attempted)
         {
@@ -1722,9 +2107,9 @@ namespace gdmusic
             }
         }
 
-        std::wstring album = song.album.empty() ? L"下载的歌曲" : song.album;
+        // 8. 按最终输出容器写入标签
         std::string final_data;
-        if (result.is_lossless && result.ext == L".flac")
+        if (result.ext == L".flac")
         {
             bool embedded = false;
             std::string flac_out;
@@ -1743,7 +2128,7 @@ namespace gdmusic
                 result.cover_error = L"FLAC 标签写入失败";
             }
         }
-        else if (!result.is_lossless)
+        else if (result.ext == L".mp3")
         {
             std::string tag;
             build_id3v23(song.name, song.artist, album,
@@ -1759,7 +2144,13 @@ namespace gdmusic
             result.cover_embedded = false;
         }
 
-        // 7. 保存文件
+        // 9. 使用最终扩展名保存文件
+        std::wstring safe_name = safe_filename(song.artist + L" - " + song.name);
+        std::wstring file_path = clean_dir;
+        if (!file_path.empty() && file_path.back() != L'\\' && file_path.back() != L'/')
+            file_path += L'\\';
+        file_path += safe_name + result.ext;
+
         if (!write_file(file_path, final_data))
         {
             result.error = L"保存文件失败：" + file_path;

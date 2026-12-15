@@ -177,12 +177,10 @@ int main()
 
     callbacks.on_format_ready = [](const DownloadResult& result)
     {
-        if (result.lossless_fallback)
-            console_println(L"该歌曲当前音源暂无无损资源，将下载普通音质。");
         console_println(L"开始下载: " + result.url);
         console_println(L"正在下载歌曲...");
-        if (result.ext == L".flac")
-            console_println(L"FLAC 格式将写入 Vorbis Comment 标签。");
+        if (result.ext != L".mp3" && result.ext != L".flac")
+            console_println(L"检测到非 MP3/FLAC 格式，下载后将转换为可直接播放的格式。");
     };
 
     DownloadResult result;
@@ -193,8 +191,48 @@ int main()
     }
 
     console_println(L"歌曲已保存到: " + result.file_path);
-    if (result.is_lossless && result.ext == L".flac")
-        console_println(L"已写入 FLAC Vorbis Comment 标签。");
+
+    if (result.lossless_fallback)
+    {
+        std::wstring fallback = L"提示: 请求无损音质，但上游未提供无损资源";
+        if (result.ext == L".mp3")
+            fallback += L"，已回退为 MP3 保存。";
+        else if (result.transcoded && result.ext == L".flac")
+            fallback += L"，已将原始音频转换为 FLAC 保存。";
+        else
+            fallback += L"，已按实际格式保存。";
+        console_println(fallback);
+    }
+
+    if (result.ext == L".flac")
+    {
+        if (result.transcoded)
+        {
+            std::wstring format_message = L"实际格式: FLAC（由 ";
+            format_message += result.source_ext.empty() ? L"原始音频" : result.source_ext;
+            format_message += L" 转换，可直接播放），已写入 Vorbis Comment 标签。";
+            console_println(format_message);
+        }
+        else
+        {
+            console_println(L"已写入 FLAC Vorbis Comment 标签。");
+        }
+    }
+    else if (result.ext == L".mp3")
+    {
+        console_println(L"实际格式: MP3，已写入 ID3v2.3 标签。");
+    }
+    else
+    {
+        std::wstring format_message = L"实际格式: ";
+        format_message += result.ext.empty() ? L"未知" : result.ext;
+        format_message += L"（原始可播放格式，未写入标签）。";
+        console_println(format_message);
+    }
+
+    if (!result.format_warning.empty())
+        console_println(L"提示: " + result.format_warning);
+
     if (result.cover_embedded)
         console_println(L"已嵌入专辑封面。");
     else if (result.cover_attempted)

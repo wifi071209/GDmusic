@@ -8,7 +8,7 @@ GDmusic 是一个 Windows C++ 音乐搜索与下载程序，通过 GD音乐台 A
 - **原生 Win32 GUI 版**：`gui_main.cpp`
 - **共享核心**：`music_core.h` / `music_core.cpp`（网络、JSON、搜索、取链接、下载、ID3 标签等）
 
-两个版本均支持前 10 首搜索结果、4 档音质（128 / 192 / 320kbps / 无损 FLAC）。MP3 写入 ID3v2.3 标签（标题、艺术家、专辑），有专辑封面时写入 APIC 封面帧；FLAC 不写 ID3，改写 Vorbis Comment 标签，并在有专辑封面时写入 PICTURE 块。请求无损但实际拿到 MP3 链接时，按实际格式保存并写入 ID3。GUI 还支持导入网易云歌单和批量下载。
+两个版本均支持前 10 首搜索结果、4 档音质（128 / 192 / 320kbps / 无损 FLAC）。MP3 写入 ID3v2.3 标签（标题、艺术家、专辑），有专辑封面时写入 APIC 封面帧；FLAC 不写 ID3，改写 Vorbis Comment 标签，并在有专辑封面时写入 PICTURE 块。请求无损但实际拿到 MP3 链接时，按实际格式保存并写入 ID3。GUI 还支持切换音源、查看音源可用性、导入网易云歌单和批量下载；非 MP3/FLAC 音频会自动转换为标准 FLAC，确保可直接播放。
 
 - **控制台入口**：`获取歌曲.cpp`（GBK/ANSI，代码页 936，不带 BOM）
 - **GUI 入口**：`gui_main.cpp`（GBK/ANSI，代码页 936，不带 BOM）
@@ -22,8 +22,8 @@ GDmusic 是一个 Windows C++ 音乐搜索与下载程序，通过 GD音乐台 A
 
 - **编译器**：MSVC（Visual Studio 2026，工具集 v145）
 - **标准**：C++20
-- **依赖**：仅 Windows SDK（WinHTTP、Common Controls、Shell），无第三方运行时
-- **链接库**：`winhttp.lib`、`comctl32.lib`、`shell32.lib`
+- **依赖**：仅 Windows SDK（WinHTTP、Common Controls、Shell、Media Foundation），无第三方运行时
+- **链接库**：`winhttp.lib`、`comctl32.lib`、`shell32.lib`、`mfplat.lib`、`mfreadwrite.lib`、`mfuuid.lib`、`ole32.lib`
 
 ### 编译命令
 
@@ -62,13 +62,13 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
 
 ## 功能流程
 
-1. 输入关键词后调用共享核心的 `search_songs`，展示前 10 首歌曲（序号、歌曲名、歌手、专辑）。
+1. 输入关键词后调用共享核心的 `search_songs(keyword, source)`，使用所选音源搜索并展示前 10 首歌曲（序号、歌曲名、歌手、专辑）。
 2. 选择歌曲和 4 档音质之一：
    - 标准音质 (128kbps)
    - 高品音质 (192kbps)
    - 超高音质 (320kbps)
    - 无损音质 (FLAC)
-3. `download_song` 统一完成：获取下载链接 → 按实际链接判断格式 → 下载（可上报字节进度）→ 去除旧 ID3 → 获取并嵌入专辑封面 → 写入标签（MP3 写 ID3v2.3/APIC，FLAC 写 Vorbis Comment/PICTURE）→ 保存到文件。
+3. `download_song` 统一完成：获取下载链接 → 下载（可上报字节进度）→ 去除旧 ID3 → 按文件内容识别实际格式 → 非 MP3/FLAC 自动通过 Windows Media Foundation 转为标准 FLAC → 获取并嵌入专辑封面 → 写入标签（MP3 写 ID3v2.3/APIC，FLAC 写 Vorbis Comment/PICTURE）→ 使用最终扩展名保存。无法识别且无法转换的音频会拒绝保存。
 4. GUI 版支持粘贴网易云歌单链接或数字 ID 导入歌单（读取 `music.163.com/api/v6/playlist/detail`，超过 1000 首时用批量歌曲详情接口补齐，单次最多导入 3000 首并提示截断）。
 5. GUI 版支持列表多选和「下载全部」，批量下载在同一个后台线程中按顺序执行，显示当前歌曲与整体进度，并逐首写入日志。
 6. GUI 版在后台线程执行搜索、歌单导入与下载，通过 `WM_APP` 消息回传结果/进度，界面保持响应；保存目录为 exe 所在目录下的 `音乐\`。
@@ -78,6 +78,7 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
 
 - 顶部第一行：关键词输入框（支持回车搜索）+「搜索」按钮
 - 顶部第二行：网易云歌单链接/ID 输入框（支持回车导入）+「导入歌单」按钮
+- 顶部第三行：音源下拉框（10 个音源）+ 可用性状态文本
 - 中部：ListView 报表模式（序号 / 歌曲名 / 歌手 / 专辑），整行选中、支持多选
 - 下方：音质下拉框 +「下载选中歌曲」+「下载全部」+「打开音乐文件夹」
 - 底部：进度条（搜索/取链接时滚动，单曲/批量下载时按字节推进）+ 状态文本 + 只读日志框
@@ -103,17 +104,20 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
 - GUI 实测：输入「起风了」搜索，确认列表显示前 10 首；选择歌曲后下载，确认进度推进、日志显示保存路径、文件存在且大小正常；检查 MP3 的 ID3v2.3/APIC 或 FLAC 的 Vorbis Comment/PICTURE；测试无损回退 MP3、空关键词和网络失败提示。
 - 歌单与批量下载：导入网易云歌单确认列表数量和歌单名；多选或「下载全部」确认整体进度、逐首日志和成功/失败汇总。
 - 标签完整性：可用 `ffprobe` 检查 `title/artist/album` 与 `attached_pic`，并用 `ffmpeg` 解码验证文件未损坏。
+- 音源切换与格式转换：切换不同音源确认可用性文本更新；用 M4A/无扩展名音频测试自动转 FLAC、标签、封面和可解码性，确认不可识别数据不会保存。
 - 控制台回归：运行控制台版完成同样的搜索、选择、下载流程，确认原有行为未受影响。
 
 ## 注意事项
 
-- **音源开关**：`MUSIC_SOURCE`（`music_core.cpp` 中 `search_songs` 上方常量）统一提供 `types=search` 与 `types=url` 的 `source` 参数，切换音源只需改这一处。
-- **上游可用性**：2026-08 实测 `types=url&source=kuwo` 曾对所有 `br` 返回空 `url`（同时刻 netease 正常），因此 `MUSIC_SOURCE` 已改回 `netease`。若出现「获取下载链接失败」，先怀疑上游。
+- **音源列表**：`kMusicSources`（`music_core.cpp`）定义 GUI 可选音源及文档可用性；`MUSIC_SOURCE` 仍作为控制台版和未指定 source 时的默认音源。
+- **音源可用性**：按 GD 音乐台 2026-12-12 文档，当前标为可用的是 `netease`、`joox`、`bilibili`，其余音源标为暂未开放。GUI 下拉框显示初始可用性，搜索后根据成功/429/503/4xx 等结果动态更新状态；暂未开放音源仍可尝试搜索。
+- **歌曲源记录**：搜索结果的 `SongInfo.source` 保存实际音源，下载时使用该歌曲自己的 source，避免切换下拉框后影响已加载列表。网易云歌单固定使用 `netease`。
 - **API 地址**：`https://music-api.gdstudio.xyz/api.php`。若搜索或下载失效，检查 `search_songs` 和 `get_song_url` 中的 URL 与参数格式。
 - **网络超时与进度**：`http_get` 设置解析/连接/发送/接收超时，并在读循环中通过可选回调上报已接收字节与总大小；回调返回 `false` 可取消下载。
 - **音质参数**：`get_song_url` 的 `br` 参数（128/192/320/999）由用户选择传入，999 表示请求无损；`detect_audio_ext` 根据实际链接修正扩展名。
 - **ID3 / FLAC 标签**：MP3 写入 ID3v2.3（UTF-16 编码），兼容主流播放器；FLAC 不写 ID3，改写 `VORBIS_COMMENT`（TITLE/ARTIST/ALBUM/ALBUMARTIST/ENCODER）。有专辑和封面信息时，MP3 写入 APIC，FLAC 写入 PICTURE（封面类型 3）。
 - **专辑封面**：GD 搜索结果通过 `types=pic&size=500`（失败回退 300）解析 `pic_id`；网易云歌单导入直接使用歌曲详情中的专辑 `picUrl`。封面下载失败不会阻断音频保存，会在日志中提示。
+- **音频格式规范化**：下载后先按魔数识别实际格式，不盲信 URL 扩展名。MP3/FLAC 直接保存并写标签；M4A/AAC/WAV/OGG/WebM 等通过 Windows Media Foundation 内置解码器转为 FLAC，再写 Vorbis Comment/PICTURE。若转换失败但原始容器属于常见可播放格式，则保留原始格式并提示；不可识别内容拒绝保存。
 - **网易云歌单**：GUI 调用 `https://music.163.com/api/v6/playlist/detail?id=[ID]&n=1000&s=8`；超过 1000 首时按 200 首一批调用 `/api/song/detail` 补齐。支持纯数字 ID、标准歌单链接、带 `#/playlist?id=` 的链接与 `/playlist/[ID]` 路径。
 - **批量下载**：列表允许多选；「下载选中歌曲」下载所有选中项，「下载全部」下载当前列表全部歌曲。批量任务顺序执行并继续处理单曲失败，结束后汇总成功/失败数量。
 - **接口限流**：GD 音乐台文档当前限制为 10 秒内不超过 5 次、1 分钟内不超过 10 次；`gd_api_get` 内置滑动窗口限流，并对 429/503 做有限重试。网易云歌单接口不经过该限流器。
@@ -125,9 +129,10 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
 - 调整搜索重试：修改 `获取歌曲.cpp` 中 `main()` 的循环参数。
 - 调整搜索结果数量：修改 `music_core.cpp` 中 `search_songs` 的 `count` 上限及 10 首截断逻辑。
 - 调整网络超时：修改 `http_get_impl` 中的 `WinHttpSetTimeouts`。
+- 调整音源列表/可用性：修改 `music_core.cpp` 中的 `kMusicSources` 与 GUI 的初始状态显示。
 - 调整歌单导入上限：修改 `music_core.cpp` 中的 `kMaxPlaylistTracks` 与 `kPlaylistBatchSize`。
+- 调整音频转换：修改 `music_core.cpp` 中的 `detect_downloaded_audio_ext`、`transcode_to_flac` 与 `download_song`。
 - 调整接口限流窗口：修改 `gd_wait_for_rate_slot` 中的 5 次/11 秒与 10 次/61 秒阈值。
 - 扩展音频格式或标签：修改 `music_core.cpp` 中的 `detect_audio_ext`、`build_id3v23`、`build_flac_with_tags` 与 `http_get`。
 
 ---
-*本文档由 AI 辅助生成，基于当前源码实际情况编写。*

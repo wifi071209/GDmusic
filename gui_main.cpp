@@ -45,6 +45,9 @@ namespace
     const int IDC_EDIT_PLAYLIST = 1011;
     const int IDC_BTN_IMPORT    = 1012;
     const int IDC_BTN_DOWNLOAD_ALL = 1013;
+    const int IDC_LABEL_SOURCE  = 1014;
+    const int IDC_COMBO_SOURCE  = 1015;
+    const int IDC_SOURCE_STATUS = 1016;
 
     const UINT WM_APP_SEARCH_DONE = WM_APP + 1;
     const UINT WM_APP_DOWNLOAD_PROGRESS = WM_APP + 2;
@@ -74,6 +77,9 @@ namespace
     HWND g_hLabelPlaylist = nullptr;
     HWND g_hPlaylistEdit = nullptr;
     HWND g_hBtnImport = nullptr;
+    HWND g_hLabelSource = nullptr;
+    HWND g_hComboSource = nullptr;
+    HWND g_hSourceStatus = nullptr;
     HWND g_hList = nullptr;
     HWND g_hLabelQuality = nullptr;
     HWND g_hQuality = nullptr;
@@ -87,9 +93,20 @@ namespace
     HFONT g_uiFont = nullptr;
     UINT g_dpi = 96;
 
+    enum class SourceAvailabilityState
+    {
+        Available,
+        Unavailable,
+        Busy,
+        Unknown
+    };
+
     std::vector<gdmusic::SongInfo> g_songs;
+    std::vector<SourceAvailabilityState> g_sourceStates;
+    std::vector<std::wstring> g_sourceNotes;
     std::wstring g_logText;
     bool g_busy = false;
+    int g_activeSearchSourceIndex = 0;
 
     std::thread g_worker;
     std::shared_ptr<std::atomic<bool>> g_currentCancel;
@@ -171,6 +188,7 @@ namespace
         {
             g_hLabelKeyword, g_hEdit, g_hBtnSearch,
             g_hLabelPlaylist, g_hPlaylistEdit, g_hBtnImport,
+            g_hLabelSource, g_hComboSource, g_hSourceStatus,
             g_hList, g_hLabelQuality, g_hQuality,
             g_hBtnDownload, g_hBtnDownloadAll, g_hBtnOpen,
             g_hStatus, g_hLog
@@ -257,6 +275,7 @@ namespace
         EnableWindow(g_hBtnSearch, enabled);
         EnableWindow(g_hPlaylistEdit, enabled);
         EnableWindow(g_hBtnImport, enabled);
+        EnableWindow(g_hComboSource, enabled);
         EnableWindow(g_hList, enabled);
         EnableWindow(g_hQuality, enabled);
         EnableWindow(g_hBtnDownload, enabled);
@@ -317,6 +336,96 @@ namespace
 }
 namespace
 {
+    int FindSourceIndexById(const std::string& id)
+    {
+        for (int i = 0; i < gdmusic::kMusicSourceCount; ++i)
+        {
+            if (id == gdmusic::kMusicSources[i].id)
+                return i;
+        }
+        return -1;
+    }
+
+    int SelectedSourceIndex()
+    {
+        if (!g_hComboSource) return 0;
+        int index = (int)SendMessageW(g_hComboSource, CB_GETCURSEL, 0, 0);
+        if (index < 0 || index >= gdmusic::kMusicSourceCount)
+            return 0;
+        return index;
+    }
+
+    const wchar_t* SourceStateBaseText(SourceAvailabilityState state)
+    {
+        switch (state)
+        {
+        case SourceAvailabilityState::Available:
+            return L"可用（以实际搜索为准）";
+        case SourceAvailabilityState::Unavailable:
+            return L"暂未开放（仍可尝试搜索）";
+        case SourceAvailabilityState::Busy:
+            return L"暂时繁忙（请稍后重试）";
+        default:
+            return L"未验证";
+        }
+    }
+
+    std::wstring BuildSourceStatusText()
+    {
+        int index = SelectedSourceIndex();
+        if (index < 0 || index >= gdmusic::kMusicSourceCount)
+            return L"状态：未验证";
+
+        SourceAvailabilityState state =
+            index < (int)g_sourceStates.size()
+                ? g_sourceStates[(size_t)index]
+                : SourceAvailabilityState::Unknown;
+        std::wstring text = L"状态：";
+        text += SourceStateBaseText(state);
+        if (index < (int)g_sourceNotes.size() &&
+            !g_sourceNotes[(size_t)index].empty())
+        {
+            text += L"（" + g_sourceNotes[(size_t)index] + L"）";
+        }
+        return text;
+    }
+
+    void UpdateSourceStatusDisplay()
+    {
+        if (g_hSourceStatus)
+            SetWindowTextW(g_hSourceStatus, BuildSourceStatusText().c_str());
+    }
+
+    void SetSourceState(int index, SourceAvailabilityState state,
+                        const std::wstring& note)
+    {
+        if (index < 0 || index >= gdmusic::kMusicSourceCount) return;
+        if (g_sourceStates.size() < (size_t)gdmusic::kMusicSourceCount)
+            g_sourceStates.resize((size_t)gdmusic::kMusicSourceCount,
+                                  SourceAvailabilityState::Unknown);
+        if (g_sourceNotes.size() < (size_t)gdmusic::kMusicSourceCount)
+            g_sourceNotes.resize((size_t)gdmusic::kMusicSourceCount);
+        g_sourceStates[(size_t)index] = state;
+        g_sourceNotes[(size_t)index] = note;
+        UpdateSourceStatusDisplay();
+    }
+
+    void OnSourceChanged()
+    {
+        if (g_busy) return;
+        int index = SelectedSourceIndex();
+        UpdateSourceStatusDisplay();
+        if (index >= 0 && index < gdmusic::kMusicSourceCount)
+            SetStatus(L"当前音源: " + std::wstring(gdmusic::kMusicSources[index].label));
+    }
+
+    std::wstring SourceLabelForId(const std::string& id)
+    {
+        int index = FindSourceIndexById(id);
+        if (index >= 0) return gdmusic::kMusicSources[index].label;
+        return gdmusic::utf8_to_wide(id);
+    }
+
     bool CreateControls(HWND hwnd)
     {
         HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -355,6 +464,41 @@ namespace
             0, L"BUTTON", L"导入歌单",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_BTN_IMPORT, instance, nullptr);
+
+        g_hLabelSource = CreateWindowExW(
+            0, L"STATIC", L"音源：",
+            WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE,
+            0, 0, 0, 0, hwnd, nullptr, instance, nullptr);
+
+        g_hComboSource = CreateWindowExW(
+            0, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+            0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_COMBO_SOURCE, instance, nullptr);
+
+        g_sourceStates.assign((size_t)gdmusic::kMusicSourceCount,
+                              SourceAvailabilityState::Unavailable);
+        g_sourceNotes.assign((size_t)gdmusic::kMusicSourceCount, L"");
+        if (g_hComboSource)
+        {
+            for (int i = 0; i < gdmusic::kMusicSourceCount; ++i)
+            {
+                bool available = gdmusic::kMusicSources[i].available;
+                g_sourceStates[(size_t)i] = available
+                    ? SourceAvailabilityState::Available
+                    : SourceAvailabilityState::Unavailable;
+                std::wstring item = gdmusic::kMusicSources[i].label;
+                item += available ? L" (可用)" : L" (暂未开放)";
+                SendMessageW(g_hComboSource, CB_ADDSTRING, 0, (LPARAM)item.c_str());
+            }
+            int default_index = FindSourceIndexById(gdmusic::MUSIC_SOURCE);
+            if (default_index < 0) default_index = 0;
+            SendMessageW(g_hComboSource, CB_SETCURSEL, (WPARAM)default_index, 0);
+        }
+
+        g_hSourceStatus = CreateWindowExW(
+            0, L"STATIC", L"",
+            WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS,
+            0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_SOURCE_STATUS, instance, nullptr);
 
         g_hList = CreateWindowExW(
             WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
@@ -431,8 +575,12 @@ namespace
             ES_AUTOVSCROLL | ES_READONLY,
             0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_LOG, instance, nullptr);
 
+        if (g_hSourceStatus)
+            UpdateSourceStatusDisplay();
+
         return g_hLabelKeyword && g_hEdit && g_hBtnSearch &&
                g_hLabelPlaylist && g_hPlaylistEdit && g_hBtnImport &&
+               g_hLabelSource && g_hComboSource && g_hSourceStatus &&
                g_hList && g_hLabelQuality && g_hQuality &&
                g_hBtnDownload && g_hBtnDownloadAll && g_hBtnOpen &&
                g_hProgress && g_hStatus && g_hLog;
@@ -492,6 +640,22 @@ namespace
         MoveWindow(g_hBtnImport, width - margin - import_button_width, playlist_y,
                    import_button_width, row_height, TRUE);
 
+        // 顶部第三行：音源 + 可用性
+        int source_y = playlist_y + row_height + gap;
+        int source_label_width = Scale(58);
+        int source_combo_width = Scale(230);
+        MoveWindow(g_hLabelSource, margin, source_y,
+                   source_label_width, row_height, TRUE);
+
+        int source_combo_x = margin + source_label_width + gap;
+        MoveWindow(g_hComboSource, source_combo_x, source_y,
+                   source_combo_width, Scale(200), TRUE);
+
+        int source_status_x = source_combo_x + source_combo_width + gap;
+        int source_status_width = std::max(Scale(120), width - margin - source_status_x);
+        MoveWindow(g_hSourceStatus, source_status_x, source_y,
+                   source_status_width, row_height, TRUE);
+
         // 底部区域从下往上排：日志 -> 状态 -> 进度 -> 音质/按钮
         int log_height = std::max(Scale(90), std::min(Scale(170), height / 4));
         int log_y = height - margin - log_height;
@@ -502,7 +666,7 @@ namespace
         int control_height = Scale(30);
         int control_y = progress_y - gap - control_height;
 
-        int list_y = playlist_y + row_height + gap;
+        int list_y = source_y + row_height + gap;
         int list_height = std::max(Scale(80), control_y - gap - list_y);
         int content_width = width - 2 * margin;
         MoveWindow(g_hList, margin, list_y, content_width, list_height, TRUE);
@@ -594,13 +758,20 @@ namespace
         if (g_worker.joinable())
             g_worker.join();
 
+        int source_index = SelectedSourceIndex();
+        g_activeSearchSourceIndex = source_index;
+        std::string source_id = gdmusic::kMusicSources[source_index].id;
+        std::wstring source_label = gdmusic::kMusicSources[source_index].label;
+
         g_songs.clear();
         ListView_DeleteAllItems(g_hList);
 
         SetBusy(true);
         SetMarquee(true);
-        SetStatus(L"正在搜索...");
-        AppendLog(L"正在搜索: " + keyword);
+        SetStatus(L"正在搜索（" + source_label + L"）...");
+        AppendLog(L"正在搜索 [" + source_label + L"]: " + keyword);
+        if (!gdmusic::kMusicSources[source_index].available)
+            AppendLog(L"提示: 该音源在官方文档中标记为暂未开放，仍将尝试搜索。");
 
         auto cancel = std::make_shared<std::atomic<bool>>(false);
         g_currentCancel = cancel;
@@ -608,11 +779,14 @@ namespace
 
         try
         {
-            g_worker = std::thread([hwnd, keyword, cancel]()
+            g_worker = std::thread([hwnd, keyword, source_id, cancel]()
             {
                 gdmusic::SearchResult result;
                 if (!cancel->load())
-                    result = gdmusic::search_songs(gdmusic::utf8_from_wide(keyword));
+                {
+                    result = gdmusic::search_songs(
+                        gdmusic::utf8_from_wide(keyword), source_id);
+                }
 
                 if (cancel->load()) return;
 
@@ -660,13 +834,21 @@ namespace
         if (g_worker.joinable())
             g_worker.join();
 
+        int netease_index = FindSourceIndexById("netease");
+        if (netease_index >= 0)
+        {
+            SendMessageW(g_hComboSource, CB_SETCURSEL, (WPARAM)netease_index, 0);
+            g_activeSearchSourceIndex = netease_index;
+            UpdateSourceStatusDisplay();
+        }
+
         g_songs.clear();
         ListView_DeleteAllItems(g_hList);
 
         SetBusy(true);
         SetMarquee(true);
         SetStatus(L"正在导入网易云歌单...");
-        AppendLog(L"正在导入网易云歌单: " + input);
+        AppendLog(L"正在导入网易云歌单（固定使用网易云音乐源）: " + input);
 
         auto cancel = std::make_shared<std::atomic<bool>>(false);
         g_currentCancel = cancel;
@@ -765,17 +947,20 @@ namespace
 
         SetBusy(true);
         SetMarquee(true);
+        std::wstring download_source = SourceLabelForId(jobs[0].source);
         if (jobs.size() == 1)
         {
             SetStatus(L"正在获取下载链接...");
-            AppendLog(L"开始下载: " + jobs[0].name + L" - " + jobs[0].artist
+            AppendLog(L"开始下载 [" + download_source + L"]: "
+                      + jobs[0].name + L" - " + jobs[0].artist
                       + L" (" + quality_label + L")");
         }
         else
         {
             SetStatus(L"正在准备批量下载 (" + std::to_wstring(jobs.size()) + L" 首)...");
-            AppendLog(L"开始批量下载: 共 " + std::to_wstring(jobs.size())
-                      + L" 首 (" + quality_label + L")");
+            AppendLog(L"开始批量下载 [" + download_source + L"]: 共 "
+                      + std::to_wstring(jobs.size()) + L" 首 ("
+                      + quality_label + L")");
         }
 
         auto cancel = std::make_shared<std::atomic<bool>>(false);
@@ -909,10 +1094,13 @@ namespace
         SetBusy(false);
         SendMessageW(g_hProgress, PBM_SETPOS, 0, 0);
 
+        int source_index = g_activeSearchSourceIndex;
         if (result->ok)
         {
             g_songs = std::move(result->songs);
             PopulateList();
+            SetSourceState(source_index, SourceAvailabilityState::Available,
+                           L"上次搜索成功");
 
             std::wstring message = L"搜索完成，共找到 "
                                  + std::to_wstring(g_songs.size()) + L" 首歌曲。";
@@ -925,6 +1113,40 @@ namespace
             ListView_DeleteAllItems(g_hList);
 
             std::wstring error = result->error.empty() ? L"搜索失败" : result->error;
+            SourceAvailabilityState state = SourceAvailabilityState::Unknown;
+            if (source_index >= 0 && source_index < (int)g_sourceStates.size())
+                state = g_sourceStates[(size_t)source_index];
+
+            bool busy_error =
+                error.find(L"429") != std::wstring::npos ||
+                error.find(L"503") != std::wstring::npos ||
+                error.find(L"超时") != std::wstring::npos ||
+                error.find(L"无法连接") != std::wstring::npos ||
+                error.find(L"无法解析") != std::wstring::npos ||
+                error.find(L"网络错误") != std::wstring::npos ||
+                error.find(L"服务器繁忙") != std::wstring::npos;
+            bool rejected = error.find(L"HTTP 4") != std::wstring::npos;
+            bool not_found = error.find(L"未找到") != std::wstring::npos;
+
+            if (busy_error)
+            {
+                state = SourceAvailabilityState::Busy;
+                SetSourceState(source_index, state, L"上次请求失败，请稍后重试");
+            }
+            else if (rejected)
+            {
+                state = SourceAvailabilityState::Unavailable;
+                SetSourceState(source_index, state, L"上次请求被拒绝");
+            }
+            else if (not_found)
+            {
+                SetSourceState(source_index, state, L"上次搜索未找到歌曲");
+            }
+            else
+            {
+                SetSourceState(source_index, state, L"上次搜索失败");
+            }
+
             SetStatus(L"搜索失败");
             AppendLog(L"搜索失败: " + error);
             ShowError(error);
@@ -1011,20 +1233,44 @@ namespace
 
         if (result.lossless_fallback)
         {
-            AppendLog(L"提示: 请求无损音质，但上游未提供无损资源，已回退为 MP3 保存。");
+            std::wstring fallback = L"提示: 请求无损音质，但上游未提供无损资源";
+            if (result.ext == L".mp3")
+                fallback += L"，已回退为 MP3 保存。";
+            else if (result.transcoded && result.ext == L".flac")
+                fallback += L"，已将原始音频转换为 FLAC 保存。";
+            else
+                fallback += L"，已按实际格式保存。";
+            AppendLog(fallback);
         }
 
-        if (result.is_lossless)
+        if (result.ext == L".flac")
         {
-            if (result.ext == L".flac")
-                AppendLog(L"实际格式: FLAC，已写入 Vorbis Comment 标签。");
+            if (result.transcoded)
+            {
+                std::wstring message = L"实际格式: FLAC（由 ";
+                message += result.source_ext.empty() ? L"原始音频" : result.source_ext;
+                message += L" 转换，可直接播放），已写入 Vorbis Comment 标签。";
+                AppendLog(message);
+            }
             else
-                AppendLog(L"实际格式: 无损音频，未写入 ID3 标签。");
+            {
+                AppendLog(L"实际格式: FLAC，已写入 Vorbis Comment 标签。");
+            }
         }
-        else
+        else if (result.ext == L".mp3")
         {
             AppendLog(L"实际格式: MP3，已写入 ID3v2.3 标签。");
         }
+        else
+        {
+            std::wstring message = L"实际格式: ";
+            message += result.ext.empty() ? L"未知" : result.ext;
+            message += L"（原始可播放格式，未写入标签）。";
+            AppendLog(message);
+        }
+
+        if (!result.format_warning.empty())
+            AppendLog(L"提示: " + result.format_warning);
 
         if (result.cover_embedded)
         {
@@ -1196,6 +1442,15 @@ namespace
             GetClientRect(hwnd, &rc);
             LayoutControls(rc.right, rc.bottom);
             AppendLog(L"GDmusic 已就绪。可搜索歌曲、导入网易云歌单，或批量下载。");
+            std::wstring available_sources;
+            for (int i = 0; i < gdmusic::kMusicSourceCount; ++i)
+            {
+                if (!gdmusic::kMusicSources[i].available) continue;
+                if (!available_sources.empty()) available_sources += L"、";
+                available_sources += gdmusic::kMusicSources[i].label;
+            }
+            AppendLog(L"当前标为可用音源: " + available_sources
+                      + L"；其余暂未开放，实际以搜索为准。");
             return 0;
         }
 
@@ -1208,7 +1463,7 @@ namespace
         {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
             info->ptMinTrackSize.x = Scale(800);
-            info->ptMinTrackSize.y = Scale(580);
+            info->ptMinTrackSize.y = Scale(620);
             return 0;
         }
 
@@ -1238,6 +1493,10 @@ namespace
             case IDC_BTN_IMPORT:
                 if (HIWORD(wparam) == BN_CLICKED)
                     StartPlaylistImport();
+                return 0;
+            case IDC_COMBO_SOURCE:
+                if (HIWORD(wparam) == CBN_SELCHANGE)
+                    OnSourceChanged();
                 return 0;
             case IDC_BTN_DOWNLOAD:
                 if (HIWORD(wparam) == BN_CLICKED)
@@ -1284,7 +1543,8 @@ namespace
             return 0;
 
         case WM_CTLCOLORSTATIC:
-            if (reinterpret_cast<HWND>(lparam) == g_hStatus)
+            if (reinterpret_cast<HWND>(lparam) == g_hStatus ||
+                reinterpret_cast<HWND>(lparam) == g_hSourceStatus)
             {
                 HDC hdc = reinterpret_cast<HDC>(wparam);
                 SetBkMode(hdc, TRANSPARENT);
@@ -1354,7 +1614,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command)
 
     UINT system_dpi = QuerySystemDpi();
     RECT window_rect = { 0, 0, MulDiv(1000, (int)system_dpi, 96),
-                         MulDiv(740, (int)system_dpi, 96) };
+                         MulDiv(780, (int)system_dpi, 96) };
     AdjustWindowRectEx(&window_rect, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CONTROLPARENT);
 
     HWND hwnd = CreateWindowExW(
