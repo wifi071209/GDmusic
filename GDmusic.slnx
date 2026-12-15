@@ -4,4 +4,5 @@
     <Platform Name="x86" />
   </Configurations>
   <Project Path="GDmusic.vcxproj" Id="9d5b02ea-ee4f-4992-b019-b33a37510f5c" />
+  <Project Path="GDmusicGUI.vcxproj" Id="a6b2c4d8-3e1f-4a7b-9c6d-5f2e8a1b7c93" />
 </Solution>

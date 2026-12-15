@@ -15,8 +15,16 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\..\..\..\repos\GDmusic_upload\获取歌曲.cpp">
+    <ClCompile Include="获取歌曲.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="music_core.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="music_core.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

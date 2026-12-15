@@ -1,0 +1,38 @@
+#pragma code_page(936)
+
+#define IDI_APP_ICON 101
+
+IDI_APP_ICON ICON "GDmusic.ico"
+
+// 由链接器禁用自动清单后，直接在此嵌入自定义清单
+1 24 "GDmusic.manifest"
+
+LANGUAGE 0x04, 0x02
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "GDmusic"
+            VALUE "FileDescription", "GDmusic 音乐下载器"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "GDmusic"
+            VALUE "OriginalFilename", "GDmusic.exe"
+            VALUE "ProductName", "GDmusic"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END
