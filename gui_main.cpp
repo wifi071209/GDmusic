@@ -48,6 +48,7 @@ namespace
     const int IDC_LABEL_SOURCE  = 1014;
     const int IDC_COMBO_SOURCE  = 1015;
     const int IDC_SOURCE_STATUS = 1016;
+    const int IDC_BTN_RETRY     = 1017;
 
     const UINT WM_APP_SEARCH_DONE = WM_APP + 1;
     const UINT WM_APP_DOWNLOAD_PROGRESS = WM_APP + 2;
@@ -68,6 +69,7 @@ namespace
     {
         std::vector<gdmusic::SongInfo> songs;
         std::vector<gdmusic::DownloadResult> results;
+        bool retry_mode = false;
     };
 
     HWND g_hwnd = nullptr;
@@ -85,6 +87,7 @@ namespace
     HWND g_hQuality = nullptr;
     HWND g_hBtnDownload = nullptr;
     HWND g_hBtnDownloadAll = nullptr;
+    HWND g_hBtnRetry = nullptr;
     HWND g_hBtnOpen = nullptr;
     HWND g_hProgress = nullptr;
     HWND g_hStatus = nullptr;
@@ -102,6 +105,7 @@ namespace
     };
 
     std::vector<gdmusic::SongInfo> g_songs;
+    std::vector<gdmusic::SongInfo> g_failedSongs;
     std::vector<SourceAvailabilityState> g_sourceStates;
     std::vector<std::wstring> g_sourceNotes;
     std::wstring g_logText;
@@ -190,7 +194,7 @@ namespace
             g_hLabelPlaylist, g_hPlaylistEdit, g_hBtnImport,
             g_hLabelSource, g_hComboSource, g_hSourceStatus,
             g_hList, g_hLabelQuality, g_hQuality,
-            g_hBtnDownload, g_hBtnDownloadAll, g_hBtnOpen,
+            g_hBtnDownload, g_hBtnDownloadAll, g_hBtnRetry, g_hBtnOpen,
             g_hStatus, g_hLog
         };
         for (HWND control : controls)
@@ -267,6 +271,13 @@ namespace
             SendMessageW(g_hProgress, PBM_SETPOS, 0, 0);
     }
 
+    void UpdateRetryButton()
+    {
+        if (g_hBtnRetry)
+            EnableWindow(g_hBtnRetry,
+                         (!g_busy && !g_failedSongs.empty()) ? TRUE : FALSE);
+    }
+
     void SetBusy(bool busy)
     {
         g_busy = busy;
@@ -280,6 +291,7 @@ namespace
         EnableWindow(g_hQuality, enabled);
         EnableWindow(g_hBtnDownload, enabled);
         EnableWindow(g_hBtnDownloadAll, enabled);
+        UpdateRetryButton();
     }
 
     void ShowError(const std::wstring& message)
@@ -552,6 +564,13 @@ namespace
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_BTN_DOWNLOAD_ALL, instance, nullptr);
 
+        g_hBtnRetry = CreateWindowExW(
+            0, L"BUTTON", L"重试失败歌曲",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_BTN_RETRY, instance, nullptr);
+        if (g_hBtnRetry)
+            EnableWindow(g_hBtnRetry, FALSE);
+
         g_hBtnOpen = CreateWindowExW(
             0, L"BUTTON", L"打开音乐文件夹",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -582,7 +601,7 @@ namespace
                g_hLabelPlaylist && g_hPlaylistEdit && g_hBtnImport &&
                g_hLabelSource && g_hComboSource && g_hSourceStatus &&
                g_hList && g_hLabelQuality && g_hQuality &&
-               g_hBtnDownload && g_hBtnDownloadAll && g_hBtnOpen &&
+               g_hBtnDownload && g_hBtnDownloadAll && g_hBtnRetry && g_hBtnOpen &&
                g_hProgress && g_hStatus && g_hLog;
     }
 
@@ -673,11 +692,12 @@ namespace
         UpdateListColumns(content_width);
 
         // 音质选择与操作按钮
-        int quality_label_width = Scale(50);
-        int combo_width = Scale(190);
-        int download_width = Scale(140);
+        int quality_label_width = Scale(46);
+        int combo_width = Scale(180);
+        int download_width = Scale(136);
         int download_all_width = Scale(96);
-        int open_width = Scale(136);
+        int retry_width = Scale(128);
+        int open_width = Scale(132);
         int x = margin;
 
         MoveWindow(g_hLabelQuality, x, control_y,
@@ -695,6 +715,10 @@ namespace
         MoveWindow(g_hBtnDownloadAll, x, control_y,
                    download_all_width, control_height, TRUE);
         x += download_all_width + gap;
+
+        MoveWindow(g_hBtnRetry, x, control_y,
+                   retry_width, control_height, TRUE);
+        x += retry_width + gap;
 
         int remaining = std::max(Scale(96), width - margin - x);
         MoveWindow(g_hBtnOpen, x, control_y,
@@ -764,6 +788,7 @@ namespace
         std::wstring source_label = gdmusic::kMusicSources[source_index].label;
 
         g_songs.clear();
+        g_failedSongs.clear();
         ListView_DeleteAllItems(g_hList);
 
         SetBusy(true);
@@ -843,6 +868,7 @@ namespace
         }
 
         g_songs.clear();
+        g_failedSongs.clear();
         ListView_DeleteAllItems(g_hList);
 
         SetBusy(true);
@@ -903,12 +929,21 @@ namespace
         }
     }
 
-    void StartDownload(bool download_all)
+    void StartDownload(bool download_all, bool retry_failed = false)
     {
         if (g_busy) return;
 
         std::vector<gdmusic::SongInfo> jobs;
-        if (download_all)
+        if (retry_failed)
+        {
+            if (g_failedSongs.empty())
+            {
+                AppendLog(L"没有需要重试的失败歌曲。");
+                return;
+            }
+            jobs = g_failedSongs;
+        }
+        else if (download_all)
         {
             if (g_songs.empty())
             {
@@ -947,8 +982,16 @@ namespace
 
         SetBusy(true);
         SetMarquee(true);
+        g_failedSongs.clear();
+
         std::wstring download_source = SourceLabelForId(jobs[0].source);
-        if (jobs.size() == 1)
+        if (retry_failed)
+        {
+            SetStatus(L"正在重试失败歌曲 (" + std::to_wstring(jobs.size()) + L" 首)...");
+            AppendLog(L"开始重试失败歌曲: 共 " + std::to_wstring(jobs.size())
+                      + L" 首 (" + quality_label + L")");
+        }
+        else if (jobs.size() == 1)
         {
             SetStatus(L"正在获取下载链接...");
             AppendLog(L"开始下载 [" + download_source + L"]: "
@@ -969,10 +1012,12 @@ namespace
 
         try
         {
-            g_worker = std::thread([hwnd, jobs = std::move(jobs), br, music_dir, cancel]() mutable
+            g_worker = std::thread([hwnd, jobs = std::move(jobs), br, music_dir,
+                                    cancel, retry_failed]() mutable
             {
                 BatchDownloadResult batch;
                 batch.songs = std::move(jobs);
+                batch.retry_mode = retry_failed;
                 int total = (int)batch.songs.size();
 
                 for (int i = 0; i < total; ++i)
@@ -1361,6 +1406,7 @@ namespace
         int failed = 0;
         const bool single = batch->songs.size() == 1;
         const size_t count = std::min(batch->songs.size(), batch->results.size());
+        std::vector<gdmusic::SongInfo> failed_songs;
 
         for (size_t i = 0; i < count; ++i)
         {
@@ -1374,6 +1420,7 @@ namespace
             else
             {
                 ++failed;
+                failed_songs.push_back(song);
                 std::wstring error = result.error.empty() ? L"下载失败" : result.error;
                 if (single)
                     AppendLog(L"下载失败: " + error);
@@ -1382,7 +1429,33 @@ namespace
             }
         }
 
-        if (!single)
+        g_failedSongs = std::move(failed_songs);
+        UpdateRetryButton();
+
+        if (batch->retry_mode)
+        {
+            if (failed == 0)
+            {
+                SendMessageW(g_hProgress, PBM_SETPOS, 1000, 0);
+                std::wstring summary = L"重试完成: 成功 "
+                                     + std::to_wstring(success) + L" 首。";
+                SetStatus(success == 1 ? L"重试完成" : summary);
+                AppendLog(summary);
+            }
+            else
+            {
+                SendMessageW(g_hProgress, PBM_SETPOS,
+                             success > 0 ? 1000 : 0, 0);
+                std::wstring summary = L"重试完成: 成功 "
+                                     + std::to_wstring(success) + L" 首，仍有 "
+                                     + std::to_wstring(failed) + L" 首失败。";
+                SetStatus(summary);
+                AppendLog(summary);
+                AppendLog(L"失败歌曲已保留，可再次点击「重试失败歌曲」。");
+                ShowError(summary);
+            }
+        }
+        else if (!single)
         {
             if (failed == 0)
             {
@@ -1401,6 +1474,7 @@ namespace
                                      + std::to_wstring(failed) + L" 首。";
                 SetStatus(summary);
                 AppendLog(summary);
+                AppendLog(L"失败歌曲已保留，可点击「重试失败歌曲」再次尝试。");
                 ShowError(summary);
             }
         }
@@ -1415,6 +1489,7 @@ namespace
             {
                 SendMessageW(g_hProgress, PBM_SETPOS, 0, 0);
                 SetStatus(L"下载失败");
+                AppendLog(L"失败歌曲已保留，可点击「重试失败歌曲」再次尝试。");
                 std::wstring error = batch->results.empty() ||
                                      batch->results[0].error.empty()
                     ? L"下载失败"
@@ -1505,6 +1580,10 @@ namespace
             case IDC_BTN_DOWNLOAD_ALL:
                 if (HIWORD(wparam) == BN_CLICKED)
                     StartDownload(true);
+                return 0;
+            case IDC_BTN_RETRY:
+                if (HIWORD(wparam) == BN_CLICKED)
+                    StartDownload(false, true);
                 return 0;
             case IDC_BTN_OPEN:
                 if (HIWORD(wparam) == BN_CLICKED)
