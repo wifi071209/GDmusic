@@ -68,7 +68,7 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
    - 高品音质 (192kbps)
    - 超高音质 (320kbps)
    - 无损音质 (FLAC)
-3. `download_song` 统一完成：获取下载链接 → 下载（可上报字节进度）→ 去除旧 ID3 → 按文件内容识别实际格式 → 非 MP3/FLAC 自动通过 Windows Media Foundation 转为标准 FLAC → 获取并嵌入专辑封面 → 写入标签（MP3 写 ID3v2.3/APIC，FLAC 写 Vorbis Comment/PICTURE）→ 使用最终扩展名保存。无法识别且无法转换的音频会拒绝保存。
+3. `download_song` 统一完成：获取下载链接 → 下载到 `.part` 临时文件（支持失败重试、刷新链接、HTTP Range 断点续传和大小校验）→ 去除旧 ID3 → 按文件内容识别实际格式 → 非 MP3/FLAC 自动通过 Windows Media Foundation 转为标准 FLAC → 获取并嵌入专辑封面 → 写入标签（MP3 写 ID3v2.3/APIC，FLAC 写 Vorbis Comment/PICTURE）→ 写入最终 `.part` 后原子重命名。无法识别且无法转换的音频会拒绝保存。
 4. GUI 版支持粘贴网易云歌单链接或数字 ID 导入歌单（读取 `music.163.com/api/v6/playlist/detail`，超过 1000 首时用批量歌曲详情接口补齐，单次最多导入 3000 首并提示截断）。
 5. GUI 版支持列表多选和「下载全部」，批量下载在同一个后台线程中按顺序执行，显示当前歌曲与整体进度，并逐首写入日志。存在失败项时会保留失败歌曲并启用「重试失败歌曲」按钮，仅重试失败项。
 6. GUI 版在后台线程执行搜索、歌单导入与下载，通过 `WM_APP` 消息回传结果/进度，界面保持响应；保存目录为 exe 所在目录下的 `音乐\`。
@@ -120,7 +120,9 @@ GUI 的 Release|x64 输出为 `dist\GDmusic.exe`，使用 `/MT` 静态运行库�
 - **音频格式规范化**：下载后先按魔数识别实际格式，不盲信 URL 扩展名。MP3/FLAC 直接保存并写标签；M4A/AAC/WAV/OGG/WebM 等通过 Windows Media Foundation 内置解码器转为 FLAC，再写 Vorbis Comment/PICTURE。若转换失败但原始容器属于常见可播放格式，则保留原始格式并提示；不可识别内容拒绝保存。
 - **网易云歌单**：GUI 调用 `https://music.163.com/api/v6/playlist/detail?id=[ID]&n=1000&s=8`；超过 1000 首时按 200 首一批调用 `/api/song/detail` 补齐。支持纯数字 ID、标准歌单链接、带 `#/playlist?id=` 的链接与 `/playlist/[ID]` 路径。
 - **批量下载**：列表允许多选（单击单选，Ctrl+单击增减，Shift+单击连续选择）；「下载选中歌曲」下载所有选中项，「下载全部」下载当前列表全部歌曲。批量任务顺序执行并继续处理单曲失败，结束后汇总成功/失败数量，并启用「重试失败歌曲」按钮仅重试失败项。重试成功后移除成功项，仍失败项保留；重新搜索/导入或开始新下载会清空失败记录。
-- **接口限流**：GD 音乐台文档当前限制为 10 秒内不超过 5 次、1 分钟内不超过 10 次；`gd_api_get` 内置滑动窗口限流，并对 429/503 做有限重试。网易云歌单接口不经过该限流器。
+- **接口限流**：GD 音乐台文档当前限制为 10 秒内不超过 5 次、1 分钟内不超过 10 次；`gd_api_get` 内置滑动窗口限流，对 429/502/503/504/网络错误进行 4 次指数退避+随机抖动重试，并读取 `Retry-After`。网易云歌单接口不经过该限流器。
+- **下载稳定性（v1.1.0）**：`get_song_url` 将成功链接缓存 5 分钟；403/404/416/网络中断时会失效缓存并重新取链。`http_download_to_file` 使用 `.part` 临时文件、`Range`/`Content-Range` 断点续传和 Content-Length 校验；最终文件通过 `.part` + `MoveFileExW` 原子替换。
+- **版本号**：`app.rc` 当前版本为 `1.1.0.0`，Release 产物按版本分别保存。
 - **编译产物**：控制台构建产物位于 `Debug/`、`Release/`、`x64/` 等目录；GUI Release|x64 产物位于 `dist\GDmusic.exe`，无需提交至版本控制。
 
 ## 修改建议

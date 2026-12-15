@@ -308,10 +308,14 @@ namespace gdmusic
                               const HttpProgressCallback& on_progress,
                               std::wstring* error,
                               const std::wstring& user_agent,
-                              const std::wstring& headers)
+                              const std::wstring& headers,
+                              DWORD* out_status = nullptr,
+                              DWORD* out_retry_after = nullptr)
     {
         out.clear();
         if (error) error->clear();
+        if (out_status) *out_status = 0;
+        if (out_retry_after) *out_retry_after = 0;
 
         // 拆分 URL
         std::string scheme = "http";
@@ -450,10 +454,22 @@ namespace gdmusic
             }
             else if (status != 200)
             {
+                if (out_status) *out_status = status;
+                wchar_t retry_after_text[64] = {};
+                DWORD retry_after_bytes = sizeof(retry_after_text);
+                if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RETRY_AFTER,
+                                        WINHTTP_HEADER_NAME_BY_INDEX, retry_after_text,
+                                        &retry_after_bytes, WINHTTP_NO_HEADER_INDEX))
+                {
+                    long seconds = std::wcstol(retry_after_text, nullptr, 10);
+                    if (seconds > 0 && out_retry_after)
+                        *out_retry_after = (DWORD)seconds;
+                }
                 local_error = L"服务器返回 HTTP " + std::to_wstring((unsigned long)status);
             }
             else
             {
+                if (out_status) *out_status = status;
                 uint64_t total = 0;
                 bool total_known = false;
                 wchar_t length_text[64] = {};
@@ -616,22 +632,60 @@ namespace gdmusic
         }
     }
 
+    static DWORD compute_backoff_ms(int attempt, DWORD retry_after_seconds)
+    {
+        DWORD base = 1000;
+        int shift = attempt > 5 ? 5 : attempt;
+        base = base << shift;
+
+        DWORD jitter = (DWORD)(GetTickCount64() % 1000);
+        DWORD delay = base + jitter;
+
+        if (retry_after_seconds > 0)
+        {
+            uint64_t requested = (uint64_t)retry_after_seconds * 1000ULL;
+            if (requested > delay)
+                delay = (DWORD)std::min<uint64_t>(requested, 120000ULL);
+        }
+        if (delay > 120000) delay = 120000;
+        return delay;
+    }
+
     static bool gd_api_get(const std::string& url,
                            std::string& out,
                            std::wstring* error)
     {
-        for (int attempt = 0; attempt < 3; ++attempt)
+        const int max_attempts = 4;
+        for (int attempt = 0; attempt < max_attempts; ++attempt)
         {
             gd_wait_for_rate_slot(url);
-            if (http_get(url, out, HttpProgressCallback(), error))
-                return true;
 
-            bool retryable = error &&
-                (error->find(L"HTTP 429") != std::wstring::npos ||
-                 error->find(L"HTTP 503") != std::wstring::npos);
-            if (!retryable || attempt == 2)
+            DWORD status = 0;
+            DWORD retry_after = 0;
+            if (http_get_impl(url, out, HttpProgressCallback(), error,
+                              L"GDmusic-CPP/1.0", std::wstring(),
+                              &status, &retry_after))
+            {
+                return true;
+            }
+
+            bool retryable =
+                status == 429 || status == 502 || status == 503 || status == 504;
+            if (!retryable && error)
+            {
+                retryable =
+                    error->find(L"请求超时") != std::wstring::npos ||
+                    error->find(L"无法连接服务器") != std::wstring::npos ||
+                    error->find(L"无法解析服务器地址") != std::wstring::npos ||
+                    error->find(L"网络连接中断") != std::wstring::npos ||
+                    error->find(L"服务器响应无效") != std::wstring::npos ||
+                    error->find(L"网络错误") != std::wstring::npos;
+            }
+
+            if (!retryable || attempt == max_attempts - 1)
                 return false;
-            Sleep(5000);
+
+            Sleep(compute_backoff_ms(attempt, retry_after));
         }
         return false;
     }
@@ -826,10 +880,56 @@ namespace gdmusic
         return result;
     }
 
+    struct CachedSongUrl
+    {
+        std::string url;
+        std::string size;
+        std::string br;
+        ULONGLONG expires_at = 0;
+    };
+
+    static std::mutex g_song_url_cache_mutex;
+    static std::unordered_map<std::string, CachedSongUrl> g_song_url_cache;
+
+    static std::string song_url_cache_key(const std::string& source,
+                                          const std::string& song_id,
+                                          int br)
+    {
+        return source + "|" + song_id + "|" + std::to_string(br);
+    }
+
+    static void invalidate_song_url_cache(const std::string& source,
+                                          const std::string& song_id,
+                                          int br)
+    {
+        std::string actual_source = source.empty() ? std::string(MUSIC_SOURCE) : source;
+        std::lock_guard<std::mutex> lock(g_song_url_cache_mutex);
+        g_song_url_cache.erase(song_url_cache_key(actual_source, song_id, br));
+    }
+
     SongUrlResult get_song_url(const std::string& song_id, int br, const std::string& source)
     {
         SongUrlResult result;
         std::string actual_source = source.empty() ? std::string(MUSIC_SOURCE) : source;
+        std::string cache_key = song_url_cache_key(actual_source, song_id, br);
+
+        {
+            std::lock_guard<std::mutex> lock(g_song_url_cache_mutex);
+            auto it = g_song_url_cache.find(cache_key);
+            if (it != g_song_url_cache.end())
+            {
+                if (GetTickCount64() < it->second.expires_at)
+                {
+                    result.url = it->second.url;
+                    result.size = it->second.size;
+                    result.br = it->second.br;
+                    result.ok = true;
+                    return result;
+                }
+                g_song_url_cache.erase(it);
+            }
+        }
+
         std::string url = std::string("https://music-api.gdstudio.xyz/api.php?types=url&source=")
                         + actual_source + "&id=" + url_encode(song_id)
                         + "&br=" + std::to_string(br);
@@ -859,6 +959,19 @@ namespace gdmusic
                 ? L"获取下载链接失败：接口未返回可用链接"
                 : L"获取下载链接失败：" + api_error;
             return result;
+        }
+
+        {
+            const ULONGLONG cache_ttl = 5ULL * 60ULL * 1000ULL;
+            std::lock_guard<std::mutex> lock(g_song_url_cache_mutex);
+            if (g_song_url_cache.size() > 512)
+                g_song_url_cache.clear();
+            CachedSongUrl cached;
+            cached.url = result.url;
+            cached.size = result.size;
+            cached.br = result.br;
+            cached.expires_at = GetTickCount64() + cache_ttl;
+            g_song_url_cache[cache_key] = std::move(cached);
         }
 
         result.ok = true;
@@ -1692,6 +1805,485 @@ namespace gdmusic
         return std::wstring(temp_dir) + name;
     }
 
+    struct HttpFileDownloadResult
+    {
+        bool ok = false;
+        DWORD status = 0;
+        DWORD retry_after_seconds = 0;
+        uint64_t total_bytes = 0;
+        bool total_known = false;
+        uint64_t file_size = 0;
+        std::wstring error;
+    };
+
+    static bool parse_content_range(const std::wstring& text,
+                                    uint64_t& start,
+                                    uint64_t& end,
+                                    uint64_t& total,
+                                    bool& total_known)
+    {
+        start = 0;
+        end = 0;
+        total = 0;
+        total_known = false;
+
+        size_t pos = text.find(L"bytes ");
+        if (pos == std::wstring::npos) return false;
+        const wchar_t* p = text.c_str() + pos + 6;
+        wchar_t* next = nullptr;
+
+        unsigned long long parsed_start = std::wcstoull(p, &next, 10);
+        if (next == p || *next != L'-') return false;
+        p = next + 1;
+
+        unsigned long long parsed_end = std::wcstoull(p, &next, 10);
+        if (next == p) return false;
+        start = (uint64_t)parsed_start;
+        end = (uint64_t)parsed_end;
+
+        if (*next == L'/')
+        {
+            p = next + 1;
+            if (*p == L'*') return true;
+            unsigned long long parsed_total = std::wcstoull(p, &next, 10);
+            if (next != p)
+            {
+                total = (uint64_t)parsed_total;
+                total_known = true;
+            }
+        }
+        return true;
+    }
+
+    static HttpFileDownloadResult http_download_to_file(
+        const std::string& url,
+        const std::wstring& file_path,
+        uint64_t existing_size,
+        const HttpProgressCallback& on_progress)
+    {
+        HttpFileDownloadResult result;
+
+        // 拆分 URL
+        std::string scheme = "http";
+        std::string authority;
+        std::string path = "/";
+        size_t p = url.find("://");
+        if (p != std::string::npos)
+        {
+            scheme = url.substr(0, p);
+            p += 3;
+        }
+        else
+        {
+            p = 0;
+        }
+
+        size_t authority_end = url.find_first_of("/?#", p);
+        if (authority_end == std::string::npos)
+        {
+            authority = url.substr(p);
+        }
+        else
+        {
+            authority = url.substr(p, authority_end - p);
+            if (url[authority_end] == '/')
+                path = url.substr(authority_end);
+            else
+                path = "/" + url.substr(authority_end);
+        }
+
+        size_t at = authority.rfind('@');
+        if (at != std::string::npos)
+            authority.erase(0, at + 1);
+
+        bool secure = (scheme == "https" || scheme == "HTTPS");
+        INTERNET_PORT port = secure ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
+        std::string host = authority;
+        if (!host.empty() && host.front() != '[')
+        {
+            size_t colon = host.rfind(':');
+            if (colon != std::string::npos)
+            {
+                std::string port_text = host.substr(colon + 1);
+                if (is_all_digits(port_text))
+                {
+                    int parsed = atoi(port_text.c_str());
+                    if (parsed > 0 && parsed <= 65535)
+                    {
+                        port = (INTERNET_PORT)parsed;
+                        host.resize(colon);
+                    }
+                }
+            }
+        }
+
+        size_t hash = path.find('#');
+        if (hash != std::string::npos)
+            path.erase(hash);
+
+        if (host.empty())
+        {
+            result.error = L"下载地址无效";
+            return result;
+        }
+
+        std::wstring whost = utf8_to_wide(host);
+        std::wstring wpath = utf8_to_wide(path);
+
+        HINTERNET hSession = nullptr;
+        HINTERNET hConnect = nullptr;
+        HINTERNET hRequest = nullptr;
+        auto close_handles = [&]()
+        {
+            if (hRequest) { WinHttpCloseHandle(hRequest); hRequest = nullptr; }
+            if (hConnect) { WinHttpCloseHandle(hConnect); hConnect = nullptr; }
+            if (hSession) { WinHttpCloseHandle(hSession); hSession = nullptr; }
+        };
+
+        hSession = WinHttpOpen(L"GDmusic-CPP/1.0",
+                               WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME,
+                               WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!hSession)
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            return result;
+        }
+
+        WinHttpSetTimeouts(hSession, 15000, 15000, 30000, 30000);
+
+        hConnect = WinHttpConnect(hSession, whost.c_str(), port, 0);
+        if (!hConnect)
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            close_handles();
+            return result;
+        }
+
+        hRequest = WinHttpOpenRequest(hConnect, L"GET", wpath.c_str(), nullptr,
+                                      WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                      secure ? WINHTTP_FLAG_SECURE : 0);
+        if (!hRequest)
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            close_handles();
+            return result;
+        }
+
+        DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY,
+                         &redirect_policy, sizeof(redirect_policy));
+
+        std::wstring headers;
+        if (existing_size > 0)
+        {
+            headers = L"Range: bytes="
+                    + std::to_wstring((unsigned long long)existing_size)
+                    + L"-\r\n";
+        }
+
+        const wchar_t* header_ptr = headers.empty()
+            ? WINHTTP_NO_ADDITIONAL_HEADERS
+            : headers.c_str();
+        DWORD header_len = headers.empty() ? 0 : (DWORD)headers.size();
+
+        if (!WinHttpSendRequest(hRequest, header_ptr, header_len,
+                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0))
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            close_handles();
+            return result;
+        }
+        if (!WinHttpReceiveResponse(hRequest, nullptr))
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            close_handles();
+            return result;
+        }
+
+        DWORD status = 0;
+        DWORD status_size = sizeof(status);
+        if (!WinHttpQueryHeaders(hRequest,
+                                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status,
+                                 &status_size, WINHTTP_NO_HEADER_INDEX))
+        {
+            result.error = describe_winhttp_error(GetLastError());
+            close_handles();
+            return result;
+        }
+        result.status = status;
+
+        wchar_t retry_after_text[64] = {};
+        DWORD retry_after_bytes = sizeof(retry_after_text);
+        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RETRY_AFTER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, retry_after_text,
+                                &retry_after_bytes, WINHTTP_NO_HEADER_INDEX))
+        {
+            long seconds = std::wcstol(retry_after_text, nullptr, 10);
+            if (seconds > 0)
+                result.retry_after_seconds = (DWORD)seconds;
+        }
+
+        if (status != 200 && status != 206)
+        {
+            result.error = L"服务器返回 HTTP " + std::to_wstring((unsigned long)status);
+            close_handles();
+            return result;
+        }
+
+        uint64_t content_length = 0;
+        bool content_length_known = false;
+        wchar_t length_text[64] = {};
+        DWORD length_bytes = sizeof(length_text);
+        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH,
+                                WINHTTP_HEADER_NAME_BY_INDEX, length_text,
+                                &length_bytes, WINHTTP_NO_HEADER_INDEX))
+        {
+            wchar_t* end = nullptr;
+            unsigned long long value = std::wcstoull(length_text, &end, 10);
+            if (end != length_text && value > 0)
+            {
+                content_length = (uint64_t)value;
+                content_length_known = true;
+            }
+        }
+
+        bool append = false;
+        uint64_t write_offset = 0;
+
+        if (status == 206)
+        {
+            wchar_t range_text[128] = {};
+            DWORD range_bytes = sizeof(range_text);
+            if (!WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_RANGE,
+                                     WINHTTP_HEADER_NAME_BY_INDEX, range_text,
+                                     &range_bytes, WINHTTP_NO_HEADER_INDEX))
+            {
+                result.error = L"服务器未返回有效的断点范围";
+                close_handles();
+                return result;
+            }
+
+            uint64_t range_start = 0, range_end = 0, range_total = 0;
+            bool range_total_known = false;
+            if (!parse_content_range(range_text, range_start, range_end,
+                                     range_total, range_total_known))
+            {
+                result.error = L"服务器返回的断点范围无法解析";
+                close_handles();
+                return result;
+            }
+
+            if (existing_size > 0)
+            {
+                if (range_start != existing_size)
+                {
+                    if (range_start == 0)
+                    {
+                        append = false;
+                        write_offset = 0;
+                    }
+                    else
+                    {
+                        result.error = L"服务器返回的断点范围不匹配";
+                        close_handles();
+                        return result;
+                    }
+                }
+                else
+                {
+                    append = true;
+                    write_offset = existing_size;
+                }
+            }
+            else
+            {
+                if (range_start != 0)
+                {
+                    result.error = L"服务器返回的断点范围无效";
+                    close_handles();
+                    return result;
+                }
+                append = false;
+                write_offset = 0;
+            }
+
+            if (range_total_known)
+            {
+                result.total_bytes = range_total;
+                result.total_known = true;
+            }
+            else if (content_length_known)
+            {
+                result.total_bytes = write_offset + content_length;
+                result.total_known = true;
+            }
+        }
+        else
+        {
+            append = false;
+            write_offset = 0;
+            if (content_length_known)
+            {
+                result.total_bytes = content_length;
+                result.total_known = true;
+            }
+        }
+
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, file_path.c_str(), append ? L"ab" : L"wb") != 0 || !f)
+        {
+            result.error = L"无法创建下载临时文件";
+            close_handles();
+            return result;
+        }
+
+        uint64_t received_total = write_offset;
+        if (on_progress &&
+            !on_progress(received_total, result.total_bytes, result.total_known))
+        {
+            fclose(f);
+            result.error = L"操作已取消";
+            close_handles();
+            return result;
+        }
+
+        bool ok = true;
+        while (ok)
+        {
+            DWORD avail = 0;
+            if (!WinHttpQueryDataAvailable(hRequest, &avail))
+            {
+                result.error = describe_winhttp_error(GetLastError());
+                ok = false;
+                break;
+            }
+            if (avail == 0)
+                break;
+
+            DWORD chunk = avail > 64 * 1024 ? 64 * 1024 : avail;
+            std::vector<char> buf((size_t)chunk);
+            DWORD read = 0;
+            if (!WinHttpReadData(hRequest, buf.data(), chunk, &read))
+            {
+                result.error = describe_winhttp_error(GetLastError());
+                ok = false;
+                break;
+            }
+            if (read == 0)
+                break;
+
+            if (fwrite(buf.data(), 1, (size_t)read, f) != (size_t)read)
+            {
+                result.error = L"写入下载临时文件失败";
+                ok = false;
+                break;
+            }
+
+            received_total += (uint64_t)read;
+            if (on_progress &&
+                !on_progress(received_total, result.total_bytes, result.total_known))
+            {
+                result.error = L"操作已取消";
+                ok = false;
+                break;
+            }
+        }
+
+        fclose(f);
+        result.file_size = received_total;
+
+        if (ok && result.total_known && received_total != result.total_bytes)
+        {
+            result.error = L"下载不完整，请检查网络连接";
+            ok = false;
+        }
+        if (!ok && result.error.empty())
+            result.error = L"下载失败";
+
+        close_handles();
+        result.ok = ok;
+        return result;
+    }
+
+    static bool download_audio_to_part_file(const SongInfo& song,
+                                            int br,
+                                            SongUrlResult& link,
+                                            const std::wstring& part_path,
+                                            const HttpProgressCallback& on_progress,
+                                            std::wstring* error)
+    {
+        if (error) error->clear();
+        const int max_attempts = 4;
+        std::wstring last_error;
+
+        for (int attempt = 0; attempt < max_attempts; ++attempt)
+        {
+            if (link.url.empty())
+            {
+                last_error = L"下载链接为空";
+                break;
+            }
+
+            uint64_t existing_size = 0;
+            WIN32_FILE_ATTRIBUTE_DATA attr = {};
+            if (GetFileAttributesExW(part_path.c_str(), GetFileExInfoStandard, &attr))
+            {
+                existing_size = ((uint64_t)attr.nFileSizeHigh << 32)
+                              | (uint64_t)attr.nFileSizeLow;
+            }
+
+            HttpFileDownloadResult download = http_download_to_file(
+                link.url, part_path, existing_size, on_progress);
+
+            if (download.ok)
+                return true;
+
+            if (download.error == L"操作已取消")
+            {
+                if (error) *error = download.error;
+                return false;
+            }
+
+            last_error = download.error.empty() ? L"下载失败" : download.error;
+
+            if (download.status == 416)
+                DeleteFileW(part_path.c_str());
+
+            bool retryable =
+                download.error.find(L"超时") != std::wstring::npos ||
+                download.error.find(L"连接") != std::wstring::npos ||
+                download.error.find(L"响应") != std::wstring::npos ||
+                download.error.find(L"不完整") != std::wstring::npos ||
+                download.error.find(L"网络错误") != std::wstring::npos;
+
+            if (!retryable && download.status != 0)
+            {
+                retryable =
+                    download.status == 403 || download.status == 404 ||
+                    download.status == 408 || download.status == 416 ||
+                    download.status == 429 || download.status >= 500;
+            }
+
+            if (!retryable || attempt == max_attempts - 1)
+                break;
+
+            invalidate_song_url_cache(song.source, song.id, br);
+            SongUrlResult fresh = get_song_url(song.id, br, song.source);
+            if (fresh.ok)
+                link = std::move(fresh);
+            else if (!fresh.error.empty())
+                last_error = L"重新获取下载链接失败：" + fresh.error;
+
+            Sleep(compute_backoff_ms(attempt, download.retry_after_seconds));
+        }
+
+        if (error)
+            *error = last_error.empty() ? L"下载失败" : last_error;
+        return false;
+    }
+
     static bool transcode_to_flac(const std::string& input_data,
                                   std::string& output_data,
                                   std::wstring* error)
@@ -2025,11 +2617,19 @@ namespace gdmusic
             }
         }
 
-        // 4. 下载音频
-        std::string music_data;
-        std::wstring net_error;
-        if (!http_get(link.url, music_data, callbacks.on_progress, &net_error))
+        // 4. 下载到 .part 临时文件；失败时支持续传、刷新链接和指数退避重试
+        std::wstring download_part = make_temp_path(L"_download.part");
+        if (download_part.empty())
         {
+            result.error = L"无法创建下载临时文件路径";
+            return finish();
+        }
+
+        std::wstring net_error;
+        if (!download_audio_to_part_file(song, br, link, download_part,
+                                         callbacks.on_progress, &net_error))
+        {
+            DeleteFileW(download_part.c_str());
             if (net_error == L"操作已取消")
                 result.error = L"下载已取消。";
             else
@@ -2039,6 +2639,19 @@ namespace gdmusic
             }
             return finish();
         }
+
+        result.url = utf8_to_wide(link.url);
+        result.file_size = link.size;
+        result.actual_br = link.br;
+
+        std::string music_data;
+        if (!read_file(download_part, music_data))
+        {
+            DeleteFileW(download_part.c_str());
+            result.error = L"读取下载临时文件失败";
+            return finish();
+        }
+        DeleteFileW(download_part.c_str());
 
         // 5. 去掉可能存在的旧 ID3，再按文件内容识别实际格式
         std::string body = strip_existing_id3(music_data);
@@ -2144,15 +2757,24 @@ namespace gdmusic
             result.cover_embedded = false;
         }
 
-        // 9. 使用最终扩展名保存文件
+        // 9. 使用最终扩展名保存文件（先写 .part，再原子重命名）
         std::wstring safe_name = safe_filename(song.artist + L" - " + song.name);
         std::wstring file_path = clean_dir;
         if (!file_path.empty() && file_path.back() != L'\\' && file_path.back() != L'/')
             file_path += L'\\';
         file_path += safe_name + result.ext;
 
-        if (!write_file(file_path, final_data))
+        std::wstring final_part = file_path + L".part";
+        if (!write_file(final_part, final_data))
         {
+            DeleteFileW(final_part.c_str());
+            result.error = L"保存文件失败：" + file_path;
+            return finish();
+        }
+        if (!MoveFileExW(final_part.c_str(), file_path.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            DeleteFileW(final_part.c_str());
             result.error = L"保存文件失败：" + file_path;
             return finish();
         }
