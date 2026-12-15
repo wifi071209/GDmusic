@@ -255,9 +255,9 @@ GDmusic/
 
 ## 许可证
 
-本项目计划采用 **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)** 非商用许可（禁止商业使用）。
+本项目采用 **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)** 非商用许可（禁止商业使用）。
 
-> 发布前将补充 `LICENSE` 文件；如你对许可证有不同选择，请在发布前确认。
+完整条款见仓库根目录的 [LICENSE](LICENSE) 文件。
 
 ---
 
