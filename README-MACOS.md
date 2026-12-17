@@ -1,6 +1,6 @@
 # GDmusic macOS 版
 
-GDmusic macOS 版是原生 SwiftUI 音乐搜索与下载应用，通过 **GD 音乐台 API**（`music-api.gdstudio.xyz`）搜索歌曲、解析下载链接并保存到本地。支持 Apple Silicon 与 Intel，最低要求 macOS 13.0，不需要安装 ffmpeg、Homebrew 或 Xcode。
+GDmusic macOS 版是原生 SwiftUI 音乐搜索与下载应用，通过 **GD 音乐台 API**（`music-api.gdstudio.xyz`）搜索歌曲、解析下载链接并保存到本地。支持 Apple Silicon 与 Intel，最低要求 macOS 13.0。直接使用安装包不需要安装 ffmpeg、Homebrew 或 Xcode。
 
 ## 普通用户：下载与安装
 
@@ -41,7 +41,7 @@ a44a3ca0b310cd4b10f75b7969ad869cc8a7f31d8e61ba7d8a86c29f33f25a28
 
 ### 首次打开被系统拦截怎么办
 
-本版本使用 ad-hoc 签名，**没有经过 Apple 开发者账号公证**，因此从网络下载后首次打开可能触发 Gatekeeper 提示。按下面任一种方式放行：
+本版本使用 ad-hoc 签名，**未经 Apple 公证（Notarization）**，因此从网络下载后首次打开可能触发 Gatekeeper 提示。按下面任一种方式放行：
 
 - **macOS 13 / 14**：在 Finder 中右键 `GDmusic.app` → 选择“打开” → 在弹窗中再次点击“打开”。
 - **macOS 15 及以上**：先尝试打开一次，然后进入“系统设置 → 隐私与安全性”，在页面底部点击“仍要打开”，输入登录密码确认。
@@ -72,17 +72,17 @@ a44a3ca0b310cd4b10f75b7969ad869cc8a7f31d8e61ba7d8a86c29f33f25a28
 
 这是未公证应用在 macOS 上的 Gatekeeper 提示，不代表文件损坏。先按上面的“首次打开被系统拦截怎么办”处理；也可以核对 SHA-256 是否与 Release 中公布的一致。
 
-### 为什么没有安装 ffmpeg？
+### 为什么不需要安装 ffmpeg？
 
 macOS 版使用系统自带的 Core Audio 工具 `/usr/bin/afconvert` 转换音频，不依赖 ffmpeg、Homebrew 或其他第三方运行时。OGG/WebM/WMA 等格式能否转换取决于 macOS 自带的 Core Audio 解码能力；无法转换但本身可播放的格式会保留原格式，无法识别且无法转换的数据会被拒绝。
 
 ### 搜索结果/下载失败
 
-接口有频率限制，遇到 429/503 或网络波动时会自动退避重试；如果仍失败，界面会显示状态并保留失败歌曲，等待片刻后点击“重试失败歌曲”即可。
+接口有频率限制，遇到 429/502/503/504 或网络波动时会自动退避重试；如果仍失败，界面会显示状态并保留失败歌曲，等待片刻后点击“重试失败歌曲”即可。
 
 ### 下载的音乐保存在哪里？
 
-默认保存在 `~/Music/GDmusic/`。MP3 写入 ID3v2.3 标签和 APIC 封面；FLAC 写入 Vorbis Comment 和 PICTURE 封面块。
+默认保存在 `~/Music/GDmusic/`。MP3 写入 ID3v2.3 标签，并在有封面数据时写入 APIC；FLAC 写入 Vorbis Comment，并在有封面数据时写入 PICTURE 块。
 
 ## 功能概览
 

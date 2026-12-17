@@ -1,22 +1,25 @@
 # GDmusic
 
-一个面向 Windows 的原生 C++ 音乐搜索与下载工具，通过 **GD音乐台 API**（`music-api.gdstudio.xyz`）搜索歌曲、解析下载链接并保存到本地。
+这是一个音乐搜索与下载项目，通过 **GD音乐台 API**（`music-api.gdstudio.xyz`）搜索歌曲、解析下载链接并保存到本地。
 
-项目提供 **原生 Win32 GUI 版** 和 **控制台版**，共用同一套核心代码。GUI 版支持音源切换与可用性提示、网易云歌单导入、批量下载、专辑封面嵌入，以及 MP3 / FLAC 标签写入。
+项目包含两个原生实现：
+
+- **Windows 版**：原生 C++，提供 Win32 GUI 版和控制台版，共用 `music_core.cpp` 核心代码。
+- **macOS 版**：原生 SwiftUI + SwiftPM 版，支持 Apple Silicon / Intel，详见 [README-MACOS.md](README-MACOS.md)。
 
 > **macOS 用户**：macOS 版已提供 macOS 13+ 的 Apple Silicon / Intel 通用安装包，请前往 [macOS Release](https://github.com/wifi071209/GDmusic/releases/tag/v1.1.0-macos) 下载。安装、首次打开和基本使用说明见 [README-MACOS.md](README-MACOS.md)。
 
-- **平台**：Windows 10 / 11 x64
+- **Windows 平台**：Windows 10 / 11 x64
 - **macOS 平台**：macOS 13.0+，Apple Silicon / Intel 通用（SwiftUI 原生版）
 - **当前版本**：v1.1.0
-- **语言**：C++20
-- **界面**：Win32 + Common Controls v6
-- **构建**：MSVC / Visual Studio 2026（v145）
-- **运行时**：静态链接 CRT，无第三方运行时，不需要安装 ffmpeg
+- **语言**：Windows C++20；macOS Swift 5.9+
+- **界面**：Windows Win32 + Common Controls v6；macOS SwiftUI
+- **构建**：Windows MSVC / Visual Studio 2026（v145）；macOS SwiftPM / Xcode 15+
+- **运行时**：Windows 静态链接 CRT；macOS 使用系统框架；两者均无需安装 ffmpeg
 
-> 详细功能说明见 [功能说明.md](功能说明.md)。
+> Windows 版详细功能说明见 [功能说明.md](功能说明.md)；macOS 版见 [README-MACOS.md](README-MACOS.md)。
 
-## 功能亮点
+## Windows 版功能亮点
 
 - **原生 Win32 GUI**
   - 无 WebView、无 Electron、无 Qt 等第三方界面框架
@@ -101,7 +104,7 @@
 - 暂未开放的音源仍可尝试搜索，便于确认上游是否恢复。
 - 网易云歌单导入固定使用 `netease`。
 
-## 使用方式
+## Windows 版使用方式
 
 ### GUI 版
 
@@ -145,13 +148,19 @@
 
 ## 下载
 
+### Windows 版
+
 发布后可在 GitHub **Releases** 页面下载单文件版本：
 
 - `GDmusic.exe`：Windows 10/11 x64，单文件便携版
 
 > 仓库源码不提交编译产物；`dist/` 目录已加入 `.gitignore`。
 
-## 从源码构建
+### macOS 版
+
+macOS 13.0+（Apple Silicon / Intel 通用）请从 [macOS Release](https://github.com/wifi071209/GDmusic/releases/tag/v1.1.0-macos) 下载，安装与使用说明见 [README-MACOS.md](README-MACOS.md)。
+
+## Windows 版从源码构建
 
 ### 环境要求
 
@@ -208,7 +217,7 @@ msbuild GDmusic.slnx /p:Configuration=Release /p:Platform=x64
 - `GDmusic.manifest` 为 ASCII/UTF-8，不包含中文
 - `app.rc` 使用 `#pragma code_page(936)`，嵌入图标、版本信息和清单资源
 
-## 项目结构
+## Windows 版项目结构
 
 ```text
 GDmusic/
@@ -223,12 +232,14 @@ GDmusic/
 ├─ GDmusic.vcxproj           控制台版项目
 ├─ GDmusicGUI.vcxproj        GUI 版项目
 ├─ GDmusic.vcxproj.filters   控制台版项目筛选器
-├─ 功能说明.md               完整功能说明文档
+├─ 功能说明.md               Windows 版功能说明文档
 ├─ AGENTS.md                 项目开发指南
 └─ README.md                 项目首页
 ```
 
-## 技术实现
+macOS 版结构（`Package.swift`、`Sources/GDmusicCore/`、`Sources/GDmusicMac/`、`Tests/GDmusicCoreTests/`、`macOS/`、`.github/workflows/`）见 [README-MACOS.md](README-MACOS.md)。
+
+## Windows 版技术实现
 
 - **网络**：WinHTTP；支持解析/连接/发送/接收超时和读取进度回调
 - **JSON**：内置轻量解析器，无第三方依赖
@@ -236,7 +247,7 @@ GDmusic/
 - **MP3 标签**：ID3v2.3，文本使用 UTF-16 编码，封面使用 APIC
 - **FLAC 标签**：Vorbis Comment + PICTURE 元数据块
 - **并发模型**：后台工作线程 + `WM_APP` 消息回传 UI
-- **接口限流**：GD API 请求按 5 次/11 秒、10 次/61 秒滑动窗口节流，并对 429/503 做有限重试
+- **接口限流**：GD API 请求按 5 次/11 秒、10 次/61 秒滑动窗口节流，并对 429/502/503/504 与网络错误做有限重试
 - **GUI 资源**：内嵌多尺寸图标、版本信息和自定义清单；Release 使用 `/MT` 静态 CRT
 
 ## 接口与网络说明
@@ -251,23 +262,35 @@ GDmusic/
 
 ## 已知限制
 
-- 仅支持 Windows，不提供 macOS `.dmg` 或 Linux 版本
+- Windows 版仅支持 Windows 10/11 x64；未提供 Linux 版本
+- macOS 版需要 macOS 13.0+，支持 Apple Silicon 与 Intel；当前为 ad-hoc 签名、未经 Apple 公证，首次打开需按 [README-MACOS.md](README-MACOS.md) 放行
 - 不支持网易云账号登录，只能导入公开可访问的歌单
 - 单次歌单导入上限为 3000 首
 - 上游音源不可用、接口限流或歌曲无版权时，搜索/下载可能失败
-- 部分特殊音频格式可能无法被 Windows Media Foundation 解码转换
+- Windows 版部分特殊音频格式可能无法被 Media Foundation 解码转换；macOS 版转换能力取决于 Core Audio `afconvert`
 - 批量下载受 API 限流影响，歌曲较多时等待时间会相应增加
 - 本项目不包含音乐内容，不提供绕过付费或版权限制的功能
 
 ## 参与开发
 
-欢迎提交 Issue 或 Pull Request。提交前建议：
+欢迎提交 Issue 或 Pull Request。
 
-1. 保持源文件 GBK/CP936 无 BOM 编码
+### Windows 版
+
+提交前建议：
+
+1. 保持 `获取歌曲.cpp`、`music_core.h`、`music_core.cpp`、`gui_main.cpp`、`app.rc` 为 GBK/CP936 无 BOM 编码
 2. 使用 MSBuild 构建控制台版与 GUI 版 `Release|x64`
 3. 确认 `dumpbin /dependents dist\GDmusic.exe` 仅依赖系统 DLL
-4. 检查 MP3 / FLAC 标签、封面和 `ffmpeg` 解码验证结果
+4. 检查 MP3 / FLAC 标签、封面；`ffmpeg` 仅作为开发验证工具，不是运行时依赖
 5. 不提交 `.exe`、`.obj`、`.pdb`、`.tlog` 等构建产物
+
+### macOS 版
+
+1. Swift、`Package.swift`、测试与 README 使用 UTF-8 编码
+2. 执行 `swift build` 和 `swift test`
+3. 执行 `GDMUSIC_UNIVERSAL=1 bash macOS/build_app.sh` 验证通用 `.app`
+4. 推送后确认 GitHub Actions 的 `Build macOS` 工作流通过
 
 ## 使用声明
 
