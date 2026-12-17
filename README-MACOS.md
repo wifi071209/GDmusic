@@ -9,7 +9,7 @@
 - 无第三方 Swift 包依赖
 - 音频转换使用 macOS 自带的 `/usr/bin/afconvert`（Core Audio）
 
-> 当前仓库是在 Windows 环境中完成移植代码的，无法在 Windows 上调用 SwiftUI/AppKit 编译。首次拿到 Mac 上后请执行下面的构建与测试命令完成原生验证。
+> 当前仓库已通过 GitHub Actions 的 macOS 15 环境（Xcode 16.4 / Swift 6.1.2）验证：`swift build`、`swift test`、`.app` 打包和 Artifact 上传均成功。CI 使用 `GDMUSIC_UNIVERSAL=1` 生成同时包含 `arm64` 与 `x86_64` 的通用应用。
 
 ## 包结构与产物
 
@@ -47,6 +47,14 @@ open dist/GDmusic.app
 ```
 
 脚本会构建 Release 可执行文件、组装 `dist/GDmusic.app`、复制许可证，并在可用时执行本机 ad-hoc 签名。
+
+如需在本机生成同时支持 Apple Silicon 与 Intel 的通用应用：
+
+```bash
+GDMUSIC_UNIVERSAL=1 bash macOS/build_app.sh
+```
+
+GitHub Actions 配置文件位于 `.github/workflows/build-macos.yml`，每次相关源码推送会自动运行构建，并上传 `GDmusic-macOS` Artifact（其中的 `GDmusic-macOS.zip` 即通用 `.app` 压缩包）。
 
 ## 保存目录
 
