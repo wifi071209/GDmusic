@@ -4,8 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-swift build -c release --product GDmusic
-BIN_DIR="$(swift build -c release --show-bin-path)"
+if [[ "${GDMUSIC_UNIVERSAL:-0}" == "1" ]]; then
+    swift build -c release --product GDmusic --arch arm64 --arch x86_64
+    BIN_DIR="$(swift build -c release --show-bin-path --arch arm64 --arch x86_64)"
+else
+    swift build -c release --product GDmusic
+    BIN_DIR="$(swift build -c release --show-bin-path)"
+fi
 
 APP="$ROOT/dist/GDmusic.app"
 rm -rf "$APP"

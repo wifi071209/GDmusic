@@ -36,6 +36,8 @@ jobs:
         run: swift test
 
       - name: Build app bundle
+        env:
+          GDMUSIC_UNIVERSAL: "1"
         run: bash macOS/build_app.sh
 
       - name: Archive app
