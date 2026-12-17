@@ -152,8 +152,8 @@ final class GDmusicCoreTests: XCTestCase {
         bytes[5] = 0x0A
         bytes[6] = 0x1A
         bytes[7] = 0x0A
-        bytes[18] = 0x64
-        bytes[22] = 0xC8
+        bytes[19] = 0x64
+        bytes[23] = 0xC8
         bytes[24] = 8
         bytes[25] = 2
         return Data(bytes)
