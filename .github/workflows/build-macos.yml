@@ -1,0 +1,54 @@
+name: Build macOS
+
+on:
+  push:
+    paths:
+      - "Package.swift"
+      - "Sources/**"
+      - "Tests/**"
+      - "macOS/**"
+      - ".github/workflows/build-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: SwiftPM + App Bundle
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Build app bundle
+        run: bash macOS/build_app.sh
+
+      - name: Archive app
+        run: |
+          mkdir -p artifacts
+          ditto -c -k --keepParent dist/GDmusic.app artifacts/GDmusic-macOS.zip
+          shasum -a 256 artifacts/GDmusic-macOS.zip > artifacts/GDmusic-macOS.zip.sha256
+
+      - name: Upload app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GDmusic-macOS
+          path: |
+            artifacts/GDmusic-macOS.zip
+            artifacts/GDmusic-macOS.zip.sha256
+          if-no-files-found: error
