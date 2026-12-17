@@ -38,8 +38,8 @@ final class HTTPTransport: @unchecked Sendable {
             return HTTPResponseData(
                 data: data,
                 statusCode: http.statusCode,
-                contentLength: parseContentLength(http.value(forHTTPHeaderField: "Content-Length")),
-                retryAfterSeconds: parseRetryAfter(http.value(forHTTPHeaderField: "Retry-After"))
+                contentLength: Self.parseContentLength(http.value(forHTTPHeaderField: "Content-Length")),
+                retryAfterSeconds: Self.parseRetryAfter(http.value(forHTTPHeaderField: "Retry-After"))
             )
         } catch let error as GDError {
             throw error
