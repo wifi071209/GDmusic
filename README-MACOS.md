@@ -1,37 +1,105 @@
 # GDmusic macOS 版
 
-这是 GDmusic 的原生 macOS 移植版，使用 Swift 5.9+、SwiftUI 与 SwiftPM 实现。它复用原有的 GD 音乐台 API 协议和下载/标签规则，但不依赖 Windows 头文件或 Win32 API。
+GDmusic macOS 版是原生 SwiftUI 音乐搜索与下载应用，通过 **GD 音乐台 API**（`music-api.gdstudio.xyz`）搜索歌曲、解析下载链接并保存到本地。支持 Apple Silicon 与 Intel，最低要求 macOS 13.0，不需要安装 ffmpeg、Homebrew 或 Xcode。
 
-## 环境要求
+## 普通用户：下载与安装
+
+### 系统要求
 
 - macOS 13.0 或更高版本
-- Xcode 15+ 或 Command Line Tools（Swift 5.9+）
-- 无第三方 Swift 包依赖
-- 音频转换使用 macOS 自带的 `/usr/bin/afconvert`（Core Audio）
+- Apple Silicon 或 Intel Mac（通用二进制）
+- 可访问互联网（GD 音乐台 API、网易云歌单 API）
 
-> 当前仓库已通过 GitHub Actions 的 macOS 15 环境（Xcode 16.4 / Swift 6.1.2）验证：`swift build`、`swift test`、`.app` 打包和 Artifact 上传均成功。CI 使用 `GDMUSIC_UNIVERSAL=1` 生成同时包含 `arm64` 与 `x86_64` 的通用应用。
+### 下载
 
-## 包结构与产物
+- **应用安装包**：[GDmusic-macOS-v1.1.0.zip](https://github.com/wifi071209/GDmusic/releases/download/v1.1.0-macos/GDmusic-macOS-v1.1.0.zip)
+- **SHA-256 校验文件**：[GDmusic-macOS-v1.1.0.zip.sha256](https://github.com/wifi071209/GDmusic/releases/download/v1.1.0-macos/GDmusic-macOS-v1.1.0.zip.sha256)
+- **Release 页面**：[v1.1.0-macos](https://github.com/wifi071209/GDmusic/releases/tag/v1.1.0-macos)
 
-- `Package.swift`：SwiftPM 清单
-- `Sources/GDmusicCore`：共享核心库 `GDmusicCore`
-  - GD API 搜索、歌曲链接、封面解析、5 分钟链接缓存
-  - 接口限流（5 次/11 秒、10 次/61 秒）与 4 次指数退避重试
-  - 网易云歌单导入（支持 ID 和常见链接，最多 3000 首，缺失歌曲按 200 首批量补齐）
-  - `.part` 临时文件下载、HTTP Range 断点续传、超时/403/404/416/429/5xx 重试与链接刷新
-  - 文件魔数识别 MP3/FLAC/M4A/WAV/OGG/WebM 等格式
-  - 非 MP3/FLAC 音频通过 Core Audio `afconvert` 转为标准 FLAC
-  - MP3 写入 ID3v2.3 文本帧与 APIC 封面
-  - FLAC 写入 Vorbis Comment 与 PICTURE 封面块
-- `Sources/GDmusicMac`：SwiftUI 可执行程序，产品名为 `GDmusic`
-- `Tests/GDmusicCoreTests`：核心解析、格式识别、标签写入测试
-- `macOS/Info.plist`：应用包信息
-- `macOS/build_app.sh`：生成 `dist/GDmusic.app` 并基于 `macOS/AppIcon.png` 生成应用图标
-- `macOS/AppIcon.png`：从原 Windows `GDmusic.ico` 提取的 256px 应用图标
+> 请从 GitHub Releases 下载正式版本。GitHub Actions 的 Artifact 适合开发测试，可能会过期，不建议作为长期下载地址。
 
-## 构建和运行
+### 校验（可选但推荐）
 
-在仓库根目录执行：
+把 zip 和 `.sha256` 下载到同一个目录（例如“下载”），然后在终端执行：
+
+```bash
+cd ~/Downloads
+shasum -a 256 -c GDmusic-macOS-v1.1.0.zip.sha256
+```
+
+看到 `GDmusic-macOS-v1.1.0.zip: OK` 即表示文件完整。当前版本 SHA-256：
+
+```text
+a44a3ca0b310cd4b10f75b7969ad869cc8a7f31d8e61ba7d8a86c29f33f25a28
+```
+
+### 安装
+
+1. 双击 `GDmusic-macOS-v1.1.0.zip` 解压，得到 `GDmusic.app`。
+2. 将 `GDmusic.app` 拖入“应用程序”文件夹。
+3. 在“应用程序”中双击运行。
+
+### 首次打开被系统拦截怎么办
+
+本版本使用 ad-hoc 签名，**没有经过 Apple 开发者账号公证**，因此从网络下载后首次打开可能触发 Gatekeeper 提示。按下面任一种方式放行：
+
+- **macOS 13 / 14**：在 Finder 中右键 `GDmusic.app` → 选择“打开” → 在弹窗中再次点击“打开”。
+- **macOS 15 及以上**：先尝试打开一次，然后进入“系统设置 → 隐私与安全性”，在页面底部点击“仍要打开”，输入登录密码确认。
+- **通用终端方式**：先确认已通过上面的校验，再移除隔离标记：
+
+  ```bash
+  sudo xattr -dr com.apple.quarantine /Applications/GDmusic.app
+  open /Applications/GDmusic.app
+  ```
+
+> `xattr` 命令只是去掉 macOS 给网络下载文件添加的隔离标记，不会修改应用内容。如果不放心，可以跳过 Release 包，按下方“从源码构建”自行编译。
+
+## 基本使用
+
+1. 在“关键词”输入框输入歌曲名或歌手名，按回车或点击“搜索”。
+2. 在结果列表中选择歌曲：单击选择一首，`Cmd + 单击` 多选，`Shift + 单击` 连续选择。
+3. 选择音源（默认网易云音乐）和音质：128 / 192 / 320kbps / 无损 FLAC。
+4. 点击“下载选中歌曲”下载选中项，点击“下载全部”下载当前列表全部歌曲。
+5. 下载失败的项目会保留，点击“重试失败歌曲”只重试失败项。
+6. 导入网易云歌单：在“歌单”输入框粘贴歌单链接或数字 ID，点击“导入歌单”。
+7. 下载完成后的文件保存在 `~/Music/GDmusic/`，可点击“打开音乐文件夹”直接打开。
+
+界面底部会显示当前状态、整体进度和日志。搜索、歌单导入和下载均在后台执行；关闭窗口会取消正在进行的任务。
+
+## 常见问题
+
+### 提示“无法验证开发者”或“已损坏，无法打开”
+
+这是未公证应用在 macOS 上的 Gatekeeper 提示，不代表文件损坏。先按上面的“首次打开被系统拦截怎么办”处理；也可以核对 SHA-256 是否与 Release 中公布的一致。
+
+### 为什么没有安装 ffmpeg？
+
+macOS 版使用系统自带的 Core Audio 工具 `/usr/bin/afconvert` 转换音频，不依赖 ffmpeg、Homebrew 或其他第三方运行时。OGG/WebM/WMA 等格式能否转换取决于 macOS 自带的 Core Audio 解码能力；无法转换但本身可播放的格式会保留原格式，无法识别且无法转换的数据会被拒绝。
+
+### 搜索结果/下载失败
+
+接口有频率限制，遇到 429/503 或网络波动时会自动退避重试；如果仍失败，界面会显示状态并保留失败歌曲，等待片刻后点击“重试失败歌曲”即可。
+
+### 下载的音乐保存在哪里？
+
+默认保存在 `~/Music/GDmusic/`。MP3 写入 ID3v2.3 标签和 APIC 封面；FLAC 写入 Vorbis Comment 和 PICTURE 封面块。
+
+## 功能概览
+
+- 搜索前 10 首歌曲，支持 10 个音源切换与动态状态显示
+- 4 档音质：128 / 192 / 320kbps / 无损 FLAC（`br=999`）
+- 无损请求实际回退 MP3 时按实际格式保存并在日志提示
+- 网易云歌单链接/ID 导入，最多 3000 首
+- 多选、下载全部、顺序批量下载、失败项重试
+- GD API 滑动窗口限流（5 次/11 秒、10 次/61 秒）
+- 429/502/503/504 与网络错误指数退避重试，读取 `Retry-After`
+- 下载链接 5 分钟缓存，失效后自动刷新
+- `.part` 临时文件、HTTP Range 断点续传、大小校验与原子替换
+- 文件魔数识别音频格式，MP3/FLAC 直接写标签，其他格式尝试转 FLAC
+
+## 从源码构建（开发者）
+
+环境要求：macOS 13.0+、Xcode 15+ 或 Command Line Tools（Swift 5.9+）。当前 GitHub Actions 已在 macOS 15、Xcode 16.4、Swift 6.1.2 上验证通过。
 
 ```bash
 swift build
@@ -39,60 +107,32 @@ swift test
 swift run GDmusic
 ```
 
-`swift run GDmusic` 会启动一个原生 SwiftUI 窗口（没有 `.app` 包时也能运行）。需要可拖入“应用程序”的 `.app` 时：
+生成 `.app` 包：
 
 ```bash
 bash macOS/build_app.sh
 open dist/GDmusic.app
 ```
 
-脚本会构建 Release 可执行文件、组装 `dist/GDmusic.app`、复制许可证，并在可用时执行本机 ad-hoc 签名。
-
-如需在本机生成同时支持 Apple Silicon 与 Intel 的通用应用：
+生成同时支持 Apple Silicon 和 Intel 的通用包：
 
 ```bash
 GDMUSIC_UNIVERSAL=1 bash macOS/build_app.sh
 ```
 
-GitHub Actions 配置文件位于 `.github/workflows/build-macos.yml`，每次相关源码推送会自动运行构建，并上传 `GDmusic-macOS` Artifact（其中的 `GDmusic-macOS.zip` 即通用 `.app` 压缩包）。
+GitHub Actions 工作流位于 [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml)，相关源码推送会自动运行 `swift build`、`swift test`、`.app` 打包并上传 `GDmusic-macOS` Artifact。Release 附件 `GDmusic-macOS-v1.1.0.zip` 即来自通过验证的通用构建产物。
 
-## 保存目录
+## 目录结构
 
-macOS 版将歌曲保存到：
-
-```text
-~/Music/GDmusic/
-```
-
-点击界面的「打开音乐文件夹」会直接打开该目录。
-
-## 功能说明
-
-- 搜索前 10 首歌曲，支持 10 个音源切换和动态状态显示
-- 4 档音质：128 / 192 / 320kbps / 无损 FLAC（`br=999`）
-- 网易云歌单链接/ID 导入，支持多选、下载全部、批量顺序下载
-- 失败项保留并可「重试失败歌曲」
-- 无损请求回退为 MP3 时，按实际格式保存、写入 ID3 标签并在日志提示
-- 下载完成报告大小、实际码率、实际格式、封面嵌入结果与转换警告
-- 界面在后台异步执行网络任务，窗口保持响应；关闭窗口会取消当前任务
-
-### 音频格式与转换
-
-- MP3/FLAC 直接保存并写标签。
-- M4A/AAC/ALAC/WAV 等 Core Audio 可解码格式会调用系统 `afconvert` 转为 FLAC，再写入 Vorbis Comment 和封面。
-- 若系统无法转换但原始文件本身是可播放且安全的格式（非 APE），按原格式保存并给出警告；无法识别且无法转换的数据会被拒绝。
-- 不依赖用户安装 `ffmpeg`。OGG/WebM/WMA 能否转换取决于 macOS 自带的 Core Audio 解码能力。
-
-## 在 Mac 上的验证清单
-
-1. `swift test`：应覆盖歌单 ID 解析、格式魔数识别、封面检测、MP3/FLAC 标签写入。
-2. `swift build` 和 `bash macOS/build_app.sh`：确认无编译/链接错误。
-3. `open dist/GDmusic.app`，搜索「起风了」，确认展示前 10 首。
-4. 下载单曲，确认 `~/Music/GDmusic/` 文件可播放；用 `ffprobe` 检查 `title/artist/album` 与 `attached_pic`。
-5. 测试无损回退 MP3、歌单导入、多选批量下载、失败重试，以及 M4A 转 FLAC。
-6. 检查 `dist/GDmusic.app/Contents/Info.plist` 包含最低系统版本 13.0 和网络许可配置。
+- `Package.swift`：SwiftPM 清单
+- `Sources/GDmusicCore/`：网络、限流、歌单、格式识别、标签、下载与转换核心
+- `Sources/GDmusicMac/`：SwiftUI 应用与打包入口
+- `Tests/GDmusicCoreTests/`：核心单元测试
+- `macOS/Info.plist`：应用包信息
+- `macOS/build_app.sh`：组装 `dist/GDmusic.app`、生成 `.icns` 图标并 ad-hoc 签名
+- `macOS/AppIcon.png`：应用图标源文件
 
 ## 编码与许可证
 
-- Swift/README 文件使用 UTF-8；原 Windows 项目的 `.cpp/.h/.rc` 仍保持 GBK/CP936，不受此移植影响。
+- Swift 与 Markdown 文件使用 UTF-8；Windows C++ 源文件继续使用 GBK/CP936，不受 macOS 版影响。
 - 许可证沿用根目录 `LICENSE` 中的 PolyForm Noncommercial License 1.0.0，禁止商业用途。

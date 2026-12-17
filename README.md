@@ -4,7 +4,10 @@
 
 项目提供 **原生 Win32 GUI 版** 和 **控制台版**，共用同一套核心代码。GUI 版支持音源切换与可用性提示、网易云歌单导入、批量下载、专辑封面嵌入，以及 MP3 / FLAC 标签写入。
 
+> **macOS 用户**：macOS 版已提供 macOS 13+ 的 Apple Silicon / Intel 通用安装包，请前往 [macOS Release](https://github.com/wifi071209/GDmusic/releases/tag/v1.1.0-macos) 下载。安装、首次打开和基本使用说明见 [README-MACOS.md](README-MACOS.md)。
+
 - **平台**：Windows 10 / 11 x64
+- **macOS 平台**：macOS 13.0+，Apple Silicon / Intel 通用（SwiftUI 原生版）
 - **当前版本**：v1.1.0
 - **语言**：C++20
 - **界面**：Win32 + Common Controls v6
